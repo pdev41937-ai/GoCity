@@ -52,12 +52,13 @@ def limit(db, subject, seconds, maximum, detail="Please wait before requesting a
         from sqlalchemy.dialects.postgresql import insert
     expired = table.c.resets_at <= now
     resets = now + timedelta(seconds=seconds)
-    statement = insert(table).values(key=key, attempts=1, resets_at=resets)
-    result = db.execute(statement.on_conflict_do_update(index_elements=[table.c.key],
+    statement = insert(table).values(key=key, attempts=1, resets_at=resets).on_conflict_do_update(
+        index_elements=[table.c.key],
         set_={"attempts": case((expired, 1), else_=table.c.attempts + 1),
             "resets_at": case((expired, resets), else_=table.c.resets_at)},
-        where=or_(expired, table.c.attempts < maximum)))
-    if result.rowcount != 1:
+        where=or_(expired, table.c.attempts < maximum),
+    ).returning(table.c.key)
+    if db.execute(statement).scalar_one_or_none() is None:
         raise HTTPException(status_code=429, detail=detail)
 
 
@@ -73,9 +74,10 @@ def check_challenge(db, phone, purpose, code):
         OTPChallenge.id.desc()).with_for_update().first()
     if not row or row.expires_at <= utc_now():
         raise HTTPException(status_code=400, detail="OTP expired or not found")
-    changed = db.execute(update(OTPChallenge).where(OTPChallenge.id == row.id, OTPChallenge.attempts < 5,
-        OTPChallenge.used.is_(False)).values(attempts=OTPChallenge.attempts + 1))
-    if changed.rowcount != 1:
+    statement = update(OTPChallenge).where(
+        OTPChallenge.id == row.id, OTPChallenge.attempts < 5, OTPChallenge.used.is_(False),
+    ).values(attempts=OTPChallenge.attempts + 1).returning(OTPChallenge.id)
+    if db.execute(statement).scalar_one_or_none() is None:
         raise HTTPException(status_code=429, detail="Maximum verification attempts exceeded")
     marker = row.otp_hash
     valid = False
