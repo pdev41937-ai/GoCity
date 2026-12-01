@@ -32,7 +32,7 @@ For a booking, use the map picker or the sample Ahmedabad coordinates `23.0225, 
 | Component | Target | Configuration |
 | --- | --- | --- |
 | Source | Private GitHub `GoCity`, branch `main` | Preserve any existing history. Check the staged file list before pushing. |
-| Frontend | Vercel project `gocity`, Vite preset | Root `.`, install `npm ci`, build `npm run build`, output `dist/client`. Set `VITE_API_URL` to the deployed API HTTPS origin before building. |
+| Frontend | Vercel project `gocity`, Vite preset | Root `.`, install `npm ci`, build command from `vercel.json`, output `dist/client`. Set `VITE_API_URL` to the deployed API HTTPS origin before building. |
 | API | Render Python web service | Root `.`, build `pip install -r backend/requirements.txt`, start `sh scripts/start-backend.sh`, health path `/api/health`. |
 | Database | Dedicated Neon PostgreSQL or approved equivalent | Use an SSL-required database URL and give the deployment account permission to apply Alembic migrations. |
 
@@ -47,6 +47,13 @@ Render starts one Uvicorn process and runs migrations before opening the API por
 5. Verify HTTPS, API health, role-based access and a complete ride in a browser. Capture screenshots only after verifying the actual deployment. Check the PostgreSQL CI result before reporting concurrency as verified.
 
 See [environment configuration](.env.example) and the [deployment report](DEPLOYMENT_REPORT.md) for credential names and outstanding verification.
+
+### Verify login on Vercel
+
+1. Open `/api/health` on the FastAPI service URL. A healthy service returns `{"status":"ok","database":"connected"}`. If the service fails to start, check the Render logs for database and migration errors.
+2. Set `CORS_ORIGINS` on the API service to the exact Vercel site origin, such as `https://gocity-pi.vercel.app`. If you use multiple domains, list their origins separated by commas.
+3. In Vercel → Settings → Environment Variables, set `VITE_API_URL` to the FastAPI service's HTTPS origin for Production (and Preview if used), then redeploy. If a dashboard build command override is set, clear it to use `vercel.json`. [Vercel environment variables](https://vercel.com/docs/environment-variables/managing-environment-variables)
+4. Try password sign-in with an account from the hosted database, or use **Create account** to register a rider. OTP login and password reset need a configured phone verification provider in production.
 
 ## Verification
 

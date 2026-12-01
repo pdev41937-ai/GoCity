@@ -7,7 +7,7 @@ type ApiErrorBody = {
   detail?: string | Array<{ msg: string }>;
 };
 
-const configured = import.meta.env.VITE_API_URL?.replace(/\/+$/, '').replace(/\/api$/, '');
+const configured = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '').replace(/\/api$/, '');
 export const API_BASE: string = configured || '';
 
 export function getToken(): string | null {
