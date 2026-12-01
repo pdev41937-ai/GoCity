@@ -18,7 +18,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - run: node scripts/check-vercel-api.mjs && npm run build
         env:
           VITE_API_URL: https://api.example.invalid
       - run: npm run test:sites
