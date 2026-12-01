@@ -9,7 +9,7 @@ const copy = {
   hi: ['आपका शहर। आपका सफ़र।', 'राइड बुक करें, पार्सल भेजें या गाड़ी चलाकर कमाएँ।', 'GoCity में आपका स्वागत है', 'आगे बढ़ने का तरीका चुनें।', 'मैं यात्री हूँ', 'राइड और डिलीवरी बुक करें', 'मैं ड्राइवर हूँ', 'गाड़ी चलाएँ, डिलीवरी करें और कमाएँ', 'जारी रखें', 'शर्तें', 'गोपनीयता नीति'],
   gu: ['તમારું શહેર. તમારી સફર.', 'રાઇડ બુક કરો, પાર્સલ મોકલો અથવા વાહન ચલાવીને કમાઓ.', 'GoCity પર આપનું સ્વાગત છે', 'આગળ વધવા માટે વિકલ્પ પસંદ કરો.', 'હું મુસાફર છું', 'રાઇડ અને ડિલિવરી બુક કરો', 'હું ડ્રાઇવર છું', 'વાહન ચલાવો, ડિલિવરી કરો અને કમાઓ', 'આગળ વધો', 'શરતો', 'ગોપનીયતા નીતિ'],
 };
-export function Logo() { return <img className="brand-logo" src={brandLogo} alt="GoCity Cruiser" />; }
+export function Logo() { return <img className="brand-logo" src={brandLogo} alt="GoCity Cruiser" width={384} height={333} />; }
 export function Language({ value, onChange }) {
   const t = useLocale();
   return <label className="language"><Globe2 size={17} /><select aria-label={t("Language")} value={value} onChange={event => onChange(event.target.value)}><option value="en">English</option><option value="hi">हिन्दी</option><option value="gu">ગુજરાતી</option></select></label>;
