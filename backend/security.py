@@ -6,9 +6,11 @@ from jose import jwt
 pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
 SECRET_KEY = os.getenv("JWT_SECRET", "local-development-only-change-me")
 ALGORITHM = "HS256"
+PRIVATE_JWT_SECRET = len(SECRET_KEY) >= 32 and SECRET_KEY not in {
+    "local-development-only-change-me", "replace-with-a-long-random-secret",
+}
 if os.getenv("APP_ENV") == "production" and (
-    len(SECRET_KEY) < 32 or SECRET_KEY in {"local-development-only-change-me", "replace-with-a-long-random-secret"}
-    or os.getenv("OTP_PROVIDER") == "mock"
+    not PRIVATE_JWT_SECRET or os.getenv("OTP_PROVIDER") == "mock"
 ):
     raise RuntimeError("Production requires a private JWT_SECRET and disables mock OTP")
 

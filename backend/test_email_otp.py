@@ -154,3 +154,16 @@ def test_unknown_email_has_same_request_contract_and_missing_brevo_fails_closed(
     monkeypatch.delenv("BREVO_API_KEY")
     assert ask(email_address(), "register").status_code == 503
     assert client.get("/api/auth/options").json()["email_otp"] is False
+
+
+def test_render_requires_a_private_signing_key_for_email_otp(mail, monkeypatch):
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setattr(email_otp, "PRIVATE_JWT_SECRET", False)
+    options = client.get("/api/auth/options").json()
+    assert options["email_otp"] is False
+    assert options["email_registration_required"] is True
+    assert ask(email_address(), "register").status_code == 503
+    assert client.post("/api/auth/register", json=details()).status_code == 400
+    monkeypatch.setattr(email_otp, "PRIVATE_JWT_SECRET", True)
+    assert client.get("/api/auth/options").json()["email_otp"] is True

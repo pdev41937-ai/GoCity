@@ -15,7 +15,7 @@ from backend.database import SessionLocal
 from backend.dispatch import utc_now
 from backend.models import EmailOTPChallenge
 from backend.otp import limit
-from backend.security import SECRET_KEY
+from backend.security import PRIVATE_JWT_SECRET, SECRET_KEY
 
 logger = logging.getLogger(__name__)
 RESEND_SECONDS = 60
@@ -24,6 +24,8 @@ MAX_ATTEMPTS = 5
 
 
 def brevo_config():
+    if os.getenv("RENDER") == "true" and not PRIVATE_JWT_SECRET:
+        return None
     api_key = os.getenv("BREVO_API_KEY", "").strip()
     email = os.getenv("BREVO_SENDER_EMAIL", "").strip()
     name = os.getenv("BREVO_SENDER_NAME", "").strip()
@@ -31,7 +33,7 @@ def brevo_config():
 
 
 def email_registration_required():
-    return os.getenv("APP_ENV") == "production" or brevo_config() is not None
+    return os.getenv("APP_ENV") == "production" or os.getenv("RENDER") == "true" or brevo_config() is not None
 
 
 def otp_digest(challenge_id, purpose, code):
@@ -89,6 +91,8 @@ def request_code(db, request, tasks, email, purpose, account_id=None, *, send):
 
 
 def verify_code(db, proof, purpose, account_id=None):
+    if os.getenv("RENDER") == "true" and not PRIVATE_JWT_SECRET:
+        raise HTTPException(status_code=503, detail="Email verification is unavailable")
     challenge_id = str(proof.challenge_id)
     statement = update(EmailOTPChallenge).where(
         EmailOTPChallenge.id == challenge_id, EmailOTPChallenge.email == proof.email.lower(),
