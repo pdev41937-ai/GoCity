@@ -14,7 +14,7 @@ from backend.security import SECRET_KEY, verify_otp
 
 def provider(purpose):
     selected = os.getenv("OTP_PROVIDER", "mock")
-    if selected == "mock" and os.getenv("APP_ENV") != "production":
+    if selected == "mock" and os.getenv("APP_ENV") != "production" and os.getenv("RENDER") != "true":
         return None
     services = [os.getenv(f"TWILIO_VERIFY_{kind}_SID", "") for kind in ("LOGIN", "RESET", "PHONE")]
     account, token = os.getenv("TWILIO_ACCOUNT_SID", ""), os.getenv("TWILIO_AUTH_TOKEN", "")

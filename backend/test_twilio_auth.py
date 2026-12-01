@@ -88,3 +88,12 @@ def test_production_otp_fails_closed_without_provider(monkeypatch):
     result = TestClient(app).post("/api/auth/otp/request", json={"phone": "9000001234", "purpose": "login"})
     assert result.status_code == 503
     assert result.json() == {"detail": "Phone verification provider is unavailable"}
+
+
+def test_render_disables_development_sms_even_without_app_env(monkeypatch):
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("OTP_PROVIDER", "mock")
+    client = TestClient(app)
+    assert client.get("/api/auth/options").json()["sms_otp"] is False
+    assert client.post("/api/auth/otp/request", json={"phone": "9000001234"}).status_code == 503
