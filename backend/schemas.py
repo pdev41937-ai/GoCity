@@ -1,5 +1,7 @@
 from datetime import datetime
-from pydantic import BaseModel, Field
+from typing import Literal
+from uuid import UUID
+from pydantic import BaseModel, EmailStr, Field
 
 
 class OTPRequest(BaseModel):
@@ -23,6 +25,34 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     phone: str
     password: str
+
+
+class EmailOTPRequest(BaseModel):
+    email: EmailStr = Field(max_length=254)
+    purpose: Literal["register", "login", "reset"]
+
+
+class EmailOTPProof(BaseModel):
+    email: EmailStr = Field(max_length=254)
+    challenge_id: UUID
+    otp: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class EmailRegisterRequest(RegisterRequest, EmailOTPProof):
+    pass
+
+
+class EmailPasswordResetRequest(EmailOTPProof):
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class EmailEnrollmentRequest(BaseModel):
+    email: EmailStr = Field(max_length=254)
+    current_password: str = Field(min_length=1, max_length=128)
+
+
+class EmailEnrollmentProof(EmailOTPProof):
+    current_password: str = Field(min_length=1, max_length=128)
 
 
 class BookingRequest(BaseModel):

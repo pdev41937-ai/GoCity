@@ -6,7 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import otp
+from backend.database import SessionLocal
 from backend.main import app
+from backend.models import User
+from backend.security import hash_password
 
 
 @pytest.mark.parametrize("purpose", ["login", "reset"])
@@ -21,8 +24,12 @@ def test_twilio_auth_flow(monkeypatch, purpose):
 
     client = TestClient(app)
     credentials = {"phone": str(9000000000 + uuid4().int % 1000000000), "password": "GoCity123"}
-    registered = client.post("/api/auth/register", json={**credentials, "name": "Auth Test", "role": "user"})
-    assert registered.status_code == 200
+    with SessionLocal.begin() as db:
+        account = User(phone=credentials["phone"], name="Auth Test", role="user",
+                       password_hash=hash_password(credentials["password"]))
+        db.add(account)
+        db.flush()
+        user_id = account.id
     login = client.post("/api/auth/login", json=credentials)
     assert login.status_code == 200
     original_session = {"Authorization": "Bearer " + login.json()["access_token"]}
@@ -68,7 +75,7 @@ def test_twilio_auth_flow(monkeypatch, purpose):
 
     if purpose == "login":
         session = {"Authorization": "Bearer " + verified.json()["access_token"]}
-        assert client.get("/api/auth/me", headers=session).json()["id"] == registered.json()["user"]["id"]
+        assert client.get("/api/auth/me", headers=session).json()["id"] == user_id
     else:
         assert client.get("/api/auth/me", headers=original_session).status_code == 401
         assert client.post("/api/auth/login", json=credentials).status_code == 401

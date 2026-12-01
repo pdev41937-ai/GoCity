@@ -3,7 +3,7 @@ import { Bell, CarFront, CircleHelp, ClipboardCheck, CreditCard, FileText, Gauge
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { API_BASE, getToken, setToken, api } from './api';
-import { AuthScreen, Language, Logo, Welcome } from './Auth';
+import { AuthScreen, Language, Logo, Welcome, useAuthOptions, useResendCountdown } from './Auth';
 import { BookingPage, BookingRoute, Empty, ErrorText, isActive, statusName, Tracking } from './Booking';
 import { AdminDashboard, DriverDashboard } from './Operations';
 import { money, titleCase } from './brand';
@@ -204,6 +204,53 @@ function Support() {
     {tickets.data?.map(ticket => <details key={ticket.id}><summary>{ticket.subject} · {t(titleCase(ticket.status))}</summary><p>{ticket.message}</p></details>)}
   </section>;
 }
+function EmailEnrollment({ profile, refreshProfile }) {
+  const t = useLocale();
+  const options = useAuthOptions();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [otp, setOtp] = useState('');
+  const [challenge, setChallenge] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const seconds = useResendCountdown(challenge?.resendAt);
+
+  async function enroll(verify) {
+    setError('');
+    setBusy(true);
+    try {
+      const body = { email, current_password: password };
+      if (verify) {
+        await api('/api/auth/email/enroll/verify', { method: 'POST', body: { ...body, challenge_id: challenge.id, otp } });
+        setPassword('');
+        setChallenge(null);
+        await refreshProfile();
+      } else {
+        const result = await api('/api/auth/email/enroll/request', { method: 'POST', body });
+        setChallenge({ id: result.challenge_id, resendAt: Date.now() + result.resend_after_seconds * 1000 });
+        setOtp('');
+      }
+    } catch (cause) { setError(cause.message); }
+    finally { setBusy(false); }
+  }
+
+  if (profile.email) return <p>{t('Verified email')}{' '}{profile.email}</p>;
+  if (!options.data?.email_otp) return null;
+  return <details><summary>{t('Add a recovery email')}</summary>
+    <form className="stack phone-change" onSubmit={event => { event.preventDefault(); enroll(Boolean(challenge)); }}>
+      <label>{t('Email address')}<input required type="email" autoComplete="email" maxLength={254} readOnly={!!challenge} value={email} onChange={e => setEmail(e.target.value)} /></label>
+      <label>{t('Current password')}<input required type="password" autoComplete="current-password" maxLength={128} value={password} onChange={e => setPassword(e.target.value)} /></label>
+      {challenge && <label>{t('Verification code')}<input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} /></label>}
+      {error && <p className="error" role="alert">{t(error)}</p>}
+      <button className="btn secondary" disabled={busy}>{t(challenge ? 'Verify your email' : 'Send code')}</button>
+      {challenge && <div className="actions">
+        <button className="text-btn" type="button" disabled={busy || !password || seconds > 0} onClick={() => enroll(false)}>{seconds ? t('Resend code in {seconds}s', { seconds }) : t('Resend code')}</button>
+        <button className="text-btn" type="button" disabled={busy} onClick={() => { setChallenge(null); setError(''); }}>{t('Change email address')}</button>
+      </div>}
+    </form>
+  </details>;
+}
+
 function AccountSettings({ profile, refreshProfile, signOut, dark, setDark, language, setLanguage, emergency, setEmergency, base }) {
   const t = useLocale();
   const update = useMutation({ mutationFn: body => api('/api/auth/me', { method: 'PATCH', body }), onSuccess: refreshProfile });
@@ -229,6 +276,7 @@ function AccountSettings({ profile, refreshProfile, signOut, dark, setDark, lang
     </details>}
   </section><section className="card settings-card">
     <h2>{t("Account security")}</h2>
+    <EmailEnrollment profile={profile} refreshProfile={refreshProfile} />
     <Link className="btn secondary sign-out" to={`${base}/settings/password`}><ShieldCheck size={18} /> {t("Change password")}</Link>
     <h2>{t("Active sessions")}</h2>
     <ErrorText error={sessions.error || logoutAll.error} />

@@ -12,6 +12,7 @@ class User(Base):
     id = Column(Integer, primary_key=True)
     name = Column(String(100), nullable=False)
     phone = Column(String(16), unique=True, index=True, nullable=False)
+    email = Column(String(254), unique=True, index=True)
     password_hash = Column(String(255), nullable=True)
     role = Column(String(20), nullable=False, default="user")
     language = Column(String(5), default="en")
@@ -39,6 +40,19 @@ class OTPThrottle(Base):
     key = Column(String(64), primary_key=True)
     attempts = Column(Integer, nullable=False)
     resets_at = Column(DateTime, nullable=False)
+
+
+class EmailOTPChallenge(Base):
+    __tablename__ = "email_otp_challenges"
+    id = Column(String(36), primary_key=True)
+    email = Column(String(254), nullable=False)
+    account_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
+    purpose = Column(String(12), nullable=False)
+    otp_hash = Column(String(64), nullable=False)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    used = Column(Boolean, nullable=False, default=False)
+    __table_args__ = (Index("ix_email_otp_recipient_purpose", "email", "purpose"),)
 
 
 class Booking(Base):

@@ -1,5 +1,5 @@
 {
-  "buildCommand": "node scripts/check-vercel-api.mjs && npm run build",
+  "buildCommand": "VITE_API_URL=${VITE_API_URL:-https://gocity-1.onrender.com} npm run build:vercel",
   "outputDirectory": "dist/client",
   "framework": "vite",
   "rewrites": [

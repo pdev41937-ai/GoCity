@@ -9,7 +9,7 @@ from time import monotonic, sleep
 from urllib.parse import urlparse
 from anyio import from_thread
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
@@ -24,9 +24,13 @@ from backend.billing import (
     order_data, payment_mode, plan_category, process_webhook, queue_refund, refund_data, submit_refund, subscription_data,
 )
 from backend.models import CommissionPolicy, DriverSubscription, PaymentOrder, Refund
+from backend import email_otp
 from backend.otp import check_challenge, limit, provider as otp_provider, twilio, validate_phone
 from backend.google_maps import coordinate_pair, google_route, maps_key
-from backend.schemas import SubscriptionRevokeRequest
+from backend.schemas import (
+    EmailEnrollmentProof, EmailEnrollmentRequest, EmailOTPProof, EmailOTPRequest,
+    EmailPasswordResetRequest, EmailRegisterRequest, SubscriptionRevokeRequest,
+)
 
 try:
     from .database import Base, engine, get_db, SessionLocal
@@ -136,6 +140,78 @@ def health(db: Session = Depends(get_db)):
     return {"status": "ok", "database": "connected"}
 
 
+@app.get("/api/auth/options")
+def auth_options():
+    try:
+        otp_provider("login")
+        sms_available = True
+    except HTTPException:
+        sms_available = False
+    return {"email_otp": email_otp.brevo_config() is not None, "sms_otp": sms_available,
+            "email_registration_required": email_otp.email_registration_required()}
+
+
+def find_email_user(db, email):
+    return db.scalar(select(User).where(User.email == email.lower()))
+
+
+@app.post("/api/auth/email/request")
+def request_email_otp(payload: EmailOTPRequest, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    account = find_email_user(db, payload.email)
+    if payload.purpose == "register":
+        return email_otp.request_code(db, request, tasks, payload.email.lower(), "register", send=account is None)
+    return email_otp.request_code(db, request, tasks, payload.email.lower(), payload.purpose,
+                                  account.id if account else None, send=account is not None)
+
+
+@app.post("/api/auth/email/login")
+def email_login(payload: EmailOTPProof, db: Session = Depends(get_db)):
+    user = find_email_user(db, payload.email)
+    email_otp.verify_code(db, payload, "login", user.id if user else None)
+    return {"access_token": issue_session(user, db)}
+
+
+@app.post("/api/auth/email/reset")
+def email_reset_password(payload: EmailPasswordResetRequest, db: Session = Depends(get_db)):
+    user = find_email_user(db, payload.email)
+    email_otp.verify_code(db, payload, "reset", user.id if user else None)
+    return save_new_password(db, user, payload.new_password)
+
+
+def require_email_enrollment(db, user, password):
+    if user.email:
+        raise HTTPException(status_code=409, detail="This account already has a verified email address")
+    limit(db, f"email-enrollment:{user.id}", 600, 10)
+    if not user.password_hash or not verify_password(password, user.password_hash):
+        db.commit()
+        raise HTTPException(status_code=401, detail="Current password is incorrect")
+
+
+@app.post("/api/auth/email/enroll/request")
+def request_email_enrollment(payload: EmailEnrollmentRequest, request: Request, tasks: BackgroundTasks,
+                             db: Session = Depends(get_db), user: User = Depends(current_user)):
+    require_email_enrollment(db, user, payload.current_password)
+    available = find_email_user(db, payload.email) is None
+    return email_otp.request_code(db, request, tasks, payload.email.lower(), "enroll", user.id, send=available)
+
+
+@app.post("/api/auth/email/enroll/verify")
+def verify_email_enrollment(payload: EmailEnrollmentProof, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    require_email_enrollment(db, user, payload.current_password)
+    email_otp.verify_code(db, payload, "enroll", user.id)
+    try:
+        # The conditional write prevents two pending enrollments from replacing each other.
+        changed = db.execute(update(User).where(User.id == user.id, User.email.is_(None))
+            .values(email=payload.email.lower()).returning(User.id)).scalar_one_or_none()
+        if changed is None:
+            raise HTTPException(status_code=409, detail="This account already has a verified email address")
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This email address is already in use") from None
+    return {"email": payload.email.lower()}
+
+
 @app.post("/api/auth/otp/request")
 def request_otp(payload: OTPRequest, request: Request, db: Session = Depends(get_db)):
     if payload.purpose not in {"login", "reset"}:
@@ -199,7 +275,7 @@ def verify(payload: OTPVerify, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="This login verification is unavailable")
     check_challenge(db, payload.phone, payload.purpose, payload.otp)
     user = db.query(User).filter_by(phone=payload.phone).first()
-    if not user:
+    if not user or (user.email and not user.is_verified):
         db.commit()
         return {"detail": "Phone verified", "verified": True}
     user.is_verified = True
@@ -208,19 +284,33 @@ def verify(payload: OTPVerify, db: Session = Depends(get_db)):
 
 @app.post("/api/auth/register")
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    if email_otp.email_registration_required():
+        raise HTTPException(status_code=400, detail="Registration requires email verification")
+    return create_account(db, payload)
+
+
+@app.post("/api/auth/email/register")
+def email_register(payload: EmailRegisterRequest, db: Session = Depends(get_db)):
+    validate_phone(payload.phone)
+    email_otp.verify_code(db, payload, "register")
+    return create_account(db, payload, email=payload.email.lower())
+
+
+def create_account(db, payload, email=None):
     if payload.role not in {"user", "driver"}:
         raise HTTPException(status_code=400, detail="Invalid account role")
     if db.query(User).filter(User.phone == payload.phone).first():
         raise HTTPException(status_code=409, detail="A user with this phone already exists")
-    user = User(name=payload.name, phone=payload.phone, password_hash=hash_password(payload.password), role=payload.role)
+    user = User(name=payload.name, phone=payload.phone, email=email, password_hash=hash_password(payload.password), role=payload.role)
     db.add(user)
     try:
-        db.commit()
+        db.flush()
+        token = issue_session(user, db)
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="A user with this phone already exists") from None
-    db.refresh(user)
-    return {"access_token": issue_session(user, db), "user": {"id": user.id, "name": user.name, "role": user.role}}
+        detail = "This mobile number or email address is already in use" if email else "A user with this phone already exists"
+        raise HTTPException(status_code=409, detail=detail) from None
+    return {"access_token": token, "user": {"id": user.id, "name": user.name, "role": user.role}}
 
 
 @app.post("/api/auth/login")
@@ -257,7 +347,8 @@ def logout_all(user: User = Depends(current_user), db: Session = Depends(get_db)
 
 @app.get("/api/auth/me")
 def me(user: User = Depends(current_user)):
-    return {"id": user.id, "name": user.name, "phone": user.phone, "role": user.role, "language": user.language, "photo_url": user.photo_url}
+    return {"id": user.id, "name": user.name, "phone": user.phone, "email": user.email,
+            "role": user.role, "language": user.language, "photo_url": user.photo_url}
 
 
 @app.patch("/api/auth/me")
@@ -271,7 +362,7 @@ def update_profile(payload: ProfileUpdateRequest, db: Session = Depends(get_db),
     if payload.photo_url is not None:
         user.photo_url = payload.photo_url
     db.commit()
-    return {"id": user.id, "name": user.name, "phone": user.phone, "role": user.role, "language": user.language, "photo_url": user.photo_url}
+    return me(user)
 
 
 @app.post("/api/auth/password/change")
@@ -288,10 +379,14 @@ def change_password(payload: PasswordChangeRequest, db: Session = Depends(get_db
 def reset_password(payload: PasswordResetRequest, db: Session = Depends(get_db)):
     check_challenge(db, payload.phone, "reset", payload.otp)
     user = db.query(User).filter_by(phone=payload.phone).first()
-    if not user:
+    if not user or (user.email and not user.is_verified):
         db.commit()
         raise HTTPException(status_code=404, detail="User not found")
-    user.password_hash = hash_password(payload.new_password)
+    return save_new_password(db, user, payload.new_password)
+
+
+def save_new_password(db, user, password):
+    user.password_hash = hash_password(password)
     revoke_sessions(db, user.id)
     db.commit()
     return {"detail": "Password reset successfully"}

@@ -32,7 +32,7 @@ For a booking, use the map picker or the sample Ahmedabad coordinates `23.0225, 
 | Component | Target | Configuration |
 | --- | --- | --- |
 | Source | Private GitHub `GoCity`, branch `main` | Preserve any existing history. Check the staged file list before pushing. |
-| Frontend | Vercel project `gocity`, Vite preset | Root `.`, install `npm ci`, build command from `vercel.json`, output `dist/client`. Set `VITE_API_URL` to the deployed API HTTPS origin before building. |
+| Frontend | Vercel project `gocity`, Vite preset | Root `.`, install `npm ci`, build command from `vercel.json`, output `dist/client`. Vercel defaults to the GoCity Render API. Set `VITE_API_URL` to override it, especially for previews with their own API. |
 | API | Render Python web service | Root `.`, build `pip install -r backend/requirements.txt`, start `sh scripts/start-backend.sh`, health path `/api/health`. |
 | Database | Dedicated Neon PostgreSQL or approved equivalent | Use an SSL-required database URL and give the deployment account permission to apply Alembic migrations. |
 
@@ -54,7 +54,8 @@ See [environment configuration](.env.example) and the [deployment report](DEPLOY
 2. Set `CORS_ORIGINS` on the API service to the exact Vercel site origin, such as `https://gocity-pi.vercel.app`. If you use multiple domains, list their origins separated by commas.
 3. In Vercel → Settings → Environment Variables, set `VITE_API_URL` to the FastAPI service's HTTPS origin for Production (and Preview if used), then redeploy. If a dashboard build command override is set, clear it to use `vercel.json`. [Vercel environment variables](https://vercel.com/docs/environment-variables/managing-environment-variables)
 4. Try password sign-in with an account from the hosted database, or use **Create account** to register a rider.
-5. Enable OTP login and password reset by setting `OTP_PROVIDER=twilio`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and the three distinct `TWILIO_VERIFY_LOGIN_SID`, `TWILIO_VERIFY_RESET_SID`, and `TWILIO_VERIFY_PHONE_SID` service IDs in Render. Redeploy and test both SMS flows with a number you control. [Twilio Verify](https://www.twilio.com/docs/verify/api)
+5. Set `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, and `BREVO_SENDER_NAME` in Render. The sender must be verified in Brevo. After the database migration and API deploy, verify email registration, OTP sign-in, and password reset with a mailbox you control. Existing accounts can sign in with their password and add a verified recovery email in **Account settings**. [Brevo transactional email](https://developers.brevo.com/reference/send-transac-email)
+6. If you also use SMS OTP, set `OTP_PROVIDER=twilio`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and the three distinct `TWILIO_VERIFY_LOGIN_SID`, `TWILIO_VERIFY_RESET_SID`, and `TWILIO_VERIFY_PHONE_SID` service IDs in Render. The frontend offers SMS when Twilio is configured. [Twilio Verify](https://www.twilio.com/docs/verify/api)
 
 ## Verification
 

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --configLoader native",
     "build": "vite build --configLoader native && node scripts/prepare-sites-build.mjs",
+    "build:vercel": "node scripts/check-vercel-api.mjs && npm run build",
     "preview": "vite preview --configLoader native",
     "test:sites": "node --test tests/sites-worker.test.mjs",
     "dev:api": "python -m alembic -c backend/alembic.ini upgrade head && python -m backend.seed --fares-only && python -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000",

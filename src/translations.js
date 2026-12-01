@@ -488,7 +488,22 @@ Revoked|पहुँच हटा दी गई|ઍક્સેસ દૂર થ
 Subscription not found|सदस्यता नहीं मिली|સબ્સ્ક્રિપ્શન મળ્યું નથી
 An active or scheduled subscription and a reason are required|सक्रिय या निर्धारित सदस्यता और कारण ज़रूरी हैं|સક્રિય અથવા નિયત સબ્સ્ક્રિપ્શન અને કારણ જરૂરી છે`;
 
-export const translations = new Map(catalog.split('\n').map(line => {
+const emailCatalog = `Email address|ईमेल पता|ઇમેઇલ સરનામું
+Enter the email address linked to your account.|अपने खाते से जुड़ा ईमेल पता दर्ज करें।|તમારા ખાતા સાથે જોડાયેલ ઇમેઇલ સરનામું દાખલ કરો.
+We’ll send a code to your email address.|हम आपके ईमेल पते पर एक कोड भेजेंगे।|અમે તમારા ઇમેઇલ સરનામે કોડ મોકલીશું.
+Enter the 6-digit code sent to {email}.|{email} पर भेजा गया 6 अंकों का कोड दर्ज करें।|{email} પર મોકલેલો 6 અંકનો કોડ દાખલ કરો.
+Verify your email|अपना ईमेल सत्यापित करें|તમારું ઇમેઇલ ચકાસો
+Verified email|सत्यापित ईमेल|ચકાસાયેલ ઇમેઇલ
+Add a recovery email|रिकवरी ईमेल जोड़ें|રિકવરી ઇમેઇલ ઉમેરો
+Verification code|सत्यापन कोड|ચકાસણી કોડ
+Change email address|ईमेल पता बदलें|ઇમેઇલ સરનામું બદલો
+Use email instead|ईमेल इस्तेमाल करें|ઇમેઇલ વાપરો
+Use SMS instead|SMS इस्तेमाल करें|SMS વાપરો
+Verification is currently unavailable.|सत्यापन अभी उपलब्ध नहीं है।|ચકાસણી હાલ ઉપલબ્ધ નથી.
+Email verification is unavailable|ईमेल सत्यापन उपलब्ध नहीं है|ઇમેઇલ ચકાસણી ઉપલબ્ધ નથી
+Invalid or expired verification code|सत्यापन कोड गलत है या उसकी समय सीमा समाप्त हो गई है|ચકાસણી કોડ ખોટો છે અથવા તેની સમયમર્યાદા પૂરી થઈ છે`;
+
+export const translations = new Map((catalog + '\n' + emailCatalog).split('\n').map(line => {
   const [english, hi, gu] = line.split('|');
   return [english, { hi, gu }];
 }));

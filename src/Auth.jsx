@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useLocale } from './locale';
 import { ArrowLeft, Check, Eye, EyeOff, Globe2, LockKeyhole, ShieldCheck, SteeringWheel, UserRound } from 'lucide-react';
 import { api } from './api';
@@ -49,6 +50,22 @@ export function Welcome({ role, setRole, language, setLanguage, navigate }) {
 }
 
 const initialDigits = () => Array(6).fill('');
+export function useAuthOptions() {
+  return useQuery({ queryKey: ['auth-options'], queryFn: () => api('/api/auth/options', { token: null }), retry: false });
+}
+
+export function useResendCountdown(resendAt) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const tick = () => setSeconds(Math.max(0, Math.ceil(((resendAt || 0) - Date.now()) / 1000)));
+    tick();
+    if (!resendAt) return;
+    const timer = setInterval(tick, 250);
+    return () => clearInterval(timer);
+  }, [resendAt]);
+  return seconds;
+}
+
 const authContent = {
   login: ['Welcome back', 'Sign in to continue your journey.', 'Sign in'],
   register: ['Create your account', 'Start your journey with GoCity Cruiser.', 'Create account'],
@@ -58,33 +75,41 @@ const authContent = {
 
 export function AuthScreen({ role, mode, admin, changeMode, onComplete, onBack }) {
   const t = useLocale();
+  const options = useAuthOptions();
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [preferSms, setPreferSms] = useState(false);
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [shown, setShown] = useState(false);
   const [remember, setRemember] = useState(true);
   const [digits, setDigits] = useState(initialDigits);
   const [challenge, setChallenge] = useState(null);
-  const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const inputs = useRef([]);
-  const purpose = mode === 'forgot' ? 'reset' : 'login';
+  const registration = mode === 'register';
+  const codeMode = mode === 'otp' || mode === 'forgot';
+  const emailRegistration = registration && options.data?.email_registration_required;
+  const channel = challenge?.channel ?? (emailRegistration || (options.data?.email_otp && !preferSms) ? 'email' : 'sms');
+  const available = channel === 'email' ? options.data?.email_otp : options.data?.sms_otp;
+  const needsCode = codeMode || emailRegistration;
+  const purpose = registration ? 'register' : mode === 'forgot' ? 'reset' : 'login';
+  const seconds = useResendCountdown(challenge?.resendAt);
 
-  useEffect(() => { setChallenge(null); setDigits(initialDigits()); setPassword(''); setError(''); }, [mode]);
+  useEffect(() => { setChallenge(null); setDigits(initialDigits()); setPassword(''); setError(''); setPreferSms(false); }, [mode]);
   useEffect(() => {
-    if (!challenge) return;
-    inputs.current[0]?.focus();
-    const tick = () => setSeconds(Math.max(0, Math.ceil((challenge.resendAt - Date.now()) / 1000)));
-    tick();
-    const timer = setInterval(tick, 250);
-    return () => clearInterval(timer);
+    if (challenge) inputs.current[0]?.focus();
   }, [challenge]);
 
   async function sendCode() {
-    const result = await api('/api/auth/otp/request', { method: 'POST', body: { phone, purpose }, token: null });
-    setChallenge({ demo: result.simulated_otp, resendAt: Date.now() + 60_000 });
+    const byEmail = channel === 'email';
+    const result = await api(byEmail ? '/api/auth/email/request' : '/api/auth/otp/request', {
+      method: 'POST', body: { ...(byEmail ? { email } : { phone }), purpose }, token: null,
+    });
+    setChallenge({ channel, id: result.challenge_id, demo: result.simulated_otp,
+      resendAt: Date.now() + (result.resend_after_seconds || 60) * 1000 });
     setDigits(initialDigits());
   }
 
@@ -93,24 +118,29 @@ export function AuthScreen({ role, mode, admin, changeMode, onComplete, onBack }
     setError('');
     setBusy(true);
     try {
-      if (mode === 'otp' || mode === 'forgot') {
+      let data;
+      if (needsCode) {
         if (!challenge) return await sendCode();
         const otp = digits.join('');
         if (otp.length !== 6) throw new Error('Enter all six digits.');
+        const byEmail = channel === 'email';
+        const proof = byEmail ? { email, challenge_id: challenge.id, otp } : { phone, otp };
         if (mode === 'forgot') {
-          await api('/api/auth/password/reset', { method: 'POST', body: { phone, otp, new_password: password }, token: null });
+          await api(byEmail ? '/api/auth/email/reset' : '/api/auth/password/reset', {
+            method: 'POST', body: { ...proof, new_password: password }, token: null,
+          });
           setNotice('Password updated. Sign in with your new password.');
           changeMode('login');
           return;
         }
-        const data = await api('/api/auth/otp/verify', { method: 'POST', body: { phone, otp, purpose }, token: null });
-        if (!data.access_token) throw new Error('No account found. Create your account to continue.');
-        const user = await api('/api/auth/me', { token: data.access_token });
-        onComplete(data.access_token, user, remember);
-        return;
+        const path = registration ? '/api/auth/email/register' : byEmail ? '/api/auth/email/login' : '/api/auth/otp/verify';
+        const body = registration ? { ...proof, name, phone, password, role } : byEmail ? proof : { ...proof, purpose };
+        data = await api(path, { method: 'POST', body, token: null });
+      } else {
+        const body = registration ? { name, phone, password, role } : { phone, password };
+        data = await api(`/api/auth/${mode}`, { method: 'POST', body, token: null });
       }
-      const body = mode === 'register' ? { name, phone, password, role } : { phone, password };
-      const data = await api(`/api/auth/${mode}`, { method: 'POST', body, token: null });
+      if (!data.access_token) throw new Error('No account found. Create your account to continue.');
       if (admin && data.user.role !== 'admin') throw new Error('An administrator account is required.');
       const user = await api('/api/auth/me', { token: data.access_token });
       onComplete(data.access_token, user, remember);
@@ -130,6 +160,10 @@ export function AuthScreen({ role, mode, admin, changeMode, onComplete, onBack }
   }
 
   const [heading, subtitle, action] = authContent[mode];
+  const optionsNeeded = codeMode || registration;
+  const canSubmit = !optionsNeeded || (options.isSuccess && (!needsCode || available || challenge));
+  const description = channel === 'email' && codeMode
+    ? (mode === 'forgot' ? 'Enter the email address linked to your account.' : 'We’ll send a code to your email address.') : subtitle;
   return <main className="auth-page">
     <div className="auth-left">
       <img src={cityPhoto} alt={t("Urban transport in Ahmedabad")} /><div className="city-shade" />
@@ -140,23 +174,27 @@ export function AuthScreen({ role, mode, admin, changeMode, onComplete, onBack }
       <div className="auth-content">
         <Logo />
         {challenge && <div className="security-mark"><ShieldCheck size={26} /></div>}
-        <h1>{t(challenge ? 'Verify your number' : admin ? 'Administrator sign-in' : heading)}</h1>
-        <p>{challenge ? t('Enter the 6-digit code for +91 {phone}.', { phone }) : t(subtitle)}</p>
+        <h1>{t(challenge ? (channel === 'email' ? 'Verify your email' : 'Verify your number') : admin ? 'Administrator sign-in' : heading)}</h1>
+        <p>{challenge ? (channel === 'email' ? t('Enter the 6-digit code sent to {email}.', { email }) : t('Enter the 6-digit code for +91 {phone}.', { phone })) : t(description)}</p>
         <form className="stack" onSubmit={submit}>
-          {mode === 'register' && <label>{t("Full name")}<input required autoComplete="name" minLength={2} maxLength={100} value={name} onChange={e => setName(e.target.value)} /></label>}
-          {!challenge && <label>{t("Mobile number")}<span className="input-group"><span>+91</span><input aria-label={t("Mobile number")} required type="tel" autoComplete="tel-national" pattern="[0-9]{10}" maxLength={10} value={phone} onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="98765 43210" /></span></label>}
+          {registration && !challenge && <label>{t("Full name")}<input required autoComplete="name" minLength={2} maxLength={100} value={name} onChange={e => setName(e.target.value)} /></label>}
+          {!challenge && (!codeMode || channel === 'sms') && <label>{t("Mobile number")}<span className="input-group"><span>+91</span><input aria-label={t("Mobile number")} required type="tel" autoComplete="tel-national" pattern="[0-9]{10}" maxLength={10} value={phone} onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="98765 43210" /></span></label>}
+          {!challenge && needsCode && channel === 'email' && <label>{t('Email address')}<input required type="email" autoComplete="email" maxLength={254} value={email} onChange={e => setEmail(e.target.value)} /></label>}
           {challenge && <div className="otp-row" onPaste={e => { e.preventDefault(); updateDigits(0, e.clipboardData.getData('text')); }}>
             {digits.map((digit, index) => <input key={index} aria-label={t('Code digit {digit}', { digit: index + 1 })} ref={element => { inputs.current[index] = element; }} inputMode="numeric" autoComplete={index === 0 ? 'one-time-code' : 'off'} value={digit} onChange={e => updateDigits(index, e.target.value)} onKeyDown={e => { if (e.key === 'Backspace' && !digit && index) inputs.current[index - 1]?.focus(); }} />)}
           </div>}
-          {(mode === 'login' || mode === 'register' || (mode === 'forgot' && challenge)) && <label>{mode === 'forgot' ? t("New password") : t("Password")}<span className="input-group"><input required type={shown ? 'text' : 'password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'login' ? undefined : 8} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} placeholder={t("Enter password")} /><button className="icon-btn" type="button" aria-label={t(shown ? 'Hide password' : 'Show password')} onClick={() => setShown(!shown)}>{shown ? <EyeOff size={19} /> : <Eye size={19} />}</button></span></label>}
+          {(mode === 'login' || (registration && !challenge) || (mode === 'forgot' && challenge)) && <label>{mode === 'forgot' ? t("New password") : t("Password")}<span className="input-group"><input required type={shown ? 'text' : 'password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'login' ? undefined : 8} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} placeholder={t("Enter password")} /><button className="icon-btn" type="button" aria-label={t(shown ? 'Hide password' : 'Show password')} onClick={() => setShown(!shown)}>{shown ? <EyeOff size={19} /> : <Eye size={19} />}</button></span></label>}
           {mode === 'login' && <div className="auth-options"><label className="checkbox"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> {t("Remember me")}</label>{!admin && <button className="text-btn" type="button" onClick={() => changeMode('forgot')}>{t("Forgot password?")}</button>}</div>}
           {challenge?.demo && <p className="notice" role="status">{t("Development OTP")} <strong>{challenge.demo}</strong></p>}
           {notice && mode === 'login' && <p className="notice" role="status">{t(notice)}</p>}
           {error && <p className="error" role="alert">{t(error)}</p>}
-          <button className="btn primary wide" disabled={busy}>{t(busy ? 'Please wait…' : challenge ? mode === 'forgot' ? 'Reset password' : 'Verify & continue' : action)}</button>
+          {optionsNeeded && options.isError && <button className="text-btn" type="button" onClick={() => options.refetch()}>{t('Retry')}</button>}
+          {!challenge && needsCode && options.isSuccess && !available && <p className="error" role="alert">{t('Verification is currently unavailable.')}</p>}
+          <button className="btn primary wide" disabled={busy || !canSubmit}>{t(busy ? 'Please wait…' : challenge ? mode === 'forgot' ? 'Reset password' : 'Verify & continue' : emailRegistration ? 'Send code' : action)}</button>
         </form>
-        {challenge ? <div className="auth-help"><button className="text-btn" disabled={seconds > 0 || busy} onClick={async () => { setError(''); setBusy(true); try { await sendCode(); } catch (err) { setError(err.message); } finally { setBusy(false); } }}>{seconds ? t('Resend code in {seconds}s', { seconds }) : t('Resend code')}</button><button className="text-btn" onClick={() => { setChallenge(null); setError(''); }}>{t("Change mobile number")}</button></div> : !admin && <div className="auth-help">
-          {mode === 'login' && <><button className="btn secondary wide" onClick={() => changeMode('otp')}><LockKeyhole size={17} /> {t("Login with OTP")}</button><p>{t("New to GoCity?")} <button className="text-btn" onClick={() => changeMode('register')}>{t("Create account")}</button></p></>}
+        {challenge ? <div className="auth-help"><button className="text-btn" disabled={seconds > 0 || busy} onClick={async () => { setError(''); setBusy(true); try { await sendCode(); } catch (err) { setError(err.message); } finally { setBusy(false); } }}>{seconds ? t('Resend code in {seconds}s', { seconds }) : t('Resend code')}</button><button className="text-btn" disabled={busy} onClick={() => { setChallenge(null); setError(''); }}>{t(channel === 'email' ? 'Change email address' : 'Change mobile number')}</button></div> : !admin && <div className="auth-help">
+          {mode === 'login' && <>{(options.data?.email_otp || options.data?.sms_otp) && <button className="btn secondary wide" onClick={() => changeMode('otp')}><LockKeyhole size={17} /> {t("Login with OTP")}</button>}<p>{t("New to GoCity?")} <button className="text-btn" onClick={() => changeMode('register')}>{t("Create account")}</button></p></>}
+          {codeMode && options.data?.email_otp && options.data?.sms_otp && <button className="text-btn" disabled={busy} onClick={() => { setPreferSms(!preferSms); setError(''); }}>{t(preferSms ? 'Use email instead' : 'Use SMS instead')}</button>}
           {mode !== 'login' && <p><button className="text-btn" onClick={() => changeMode('login')}>{t("Back to sign in")}</button></p>}
         </div>}
       </div>
