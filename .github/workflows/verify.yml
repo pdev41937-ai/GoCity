@@ -1,0 +1,53 @@
+name: Verify GoCity
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          VITE_API_URL: https://api.example.invalid
+      - run: npm run test:sites
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gocity_test
+          POSTGRES_PASSWORD: gocity_ci_only
+          POSTGRES_DB: gocity_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gocity_test -d gocity_test"
+          --health-interval 5s --health-timeout 4s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://gocity_test:gocity_ci_only@127.0.0.1:5432/gocity_test
+      GOCITY_TEST_POSTGRES_URL: postgresql://gocity_test:gocity_ci_only@127.0.0.1:5432/gocity_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python -m pip install -r backend/requirements.txt
+      - run: python -m alembic -c backend/alembic.ini upgrade head
+      - run: python -m backend.seed --fares-only
+      - run: python -m pytest -q backend
