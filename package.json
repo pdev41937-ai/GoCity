@@ -11,6 +11,7 @@
     "test:sites": "node --test tests/sites-worker.test.mjs",
     "dev:api": "python -m alembic -c backend/alembic.ini upgrade head && python -m backend.seed --fares-only && python -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000",
     "test:api": "python -m pytest -q backend",
+    "typecheck": "tsc --noEmit",
     "test:browser": "node tests/browser-qa.mjs"
   },
   "dependencies": {
@@ -23,6 +24,10 @@
     "react-dom": "19.2.0",
     "react-router-dom": "^7.18.7",
     "tailwindcss": "^4.3.5",
-    "vite": "6.4.2"
+    "vite": "6.4.6"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "typescript": "^5.9.3"
   }
 }

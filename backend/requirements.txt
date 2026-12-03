@@ -3,10 +3,10 @@ uvicorn[standard]==0.34.2
 sqlalchemy==2.0.41
 pydantic-settings==2.9.1
 email-validator==2.3.0
-python-jose[cryptography]==3.5.0
+PyJWT==2.15.1
+cryptography==50.0.2
 passlib[argon2]==1.7.4
-python-multipart==0.0.20
 psycopg[binary]==3.3.9
 httpx==0.28.1
-pytest==8.3.5
+pytest==9.0.3
 alembic==1.16.1

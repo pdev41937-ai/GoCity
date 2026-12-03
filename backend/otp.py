@@ -2,17 +2,22 @@ import hashlib
 import hmac
 import os
 from datetime import timedelta
+from typing import Any
 
 import httpx
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from sqlalchemy import case, or_, update
+from sqlalchemy.orm import Session
 
 from backend.dispatch import utc_now
 from backend.models import OTPChallenge, OTPThrottle
 from backend.security import SECRET_KEY, verify_otp
 
+TwilioConfig = tuple[str, str, str]
+SMS_RESEND_SECONDS = 60
 
-def provider(purpose):
+
+def provider(purpose: str) -> TwilioConfig | None:
     selected = os.getenv("OTP_PROVIDER", "mock")
     if selected == "mock" and os.getenv("APP_ENV") != "production" and os.getenv("RENDER") != "true":
         return None
@@ -24,7 +29,7 @@ def provider(purpose):
     return account, token, services[{"login": 0, "reset": 1, "phone": 2}[purpose.split(":")[0]]]
 
 
-def twilio(config, path, data):
+def twilio(config: TwilioConfig, path: str, data: dict[str, str]) -> dict[str, Any]:
     account, token, service = config
     try:
         response = httpx.post(f"https://verify.twilio.com/v2/Services/{service}/{path}",
@@ -42,7 +47,27 @@ def twilio(config, path, data):
         raise HTTPException(status_code=502, detail="Phone verification provider is unavailable") from None
 
 
-def limit(db, subject, seconds, maximum, detail="Please wait before requesting another OTP"):
+def send_sms(config: TwilioConfig, phone: str) -> str:
+    target = "+91" + phone
+    result = twilio(config, "Verifications", {"To": target, "Channel": "sms"})
+    sid = result.get("sid")
+    if not isinstance(sid, str) or not sid.startswith("VE") or len(sid) != 34 or (
+        result.get("status") != "pending" or result.get("to") != target
+    ):
+        raise HTTPException(status_code=502, detail="SMS could not be sent. Try again later.")
+    return sid
+
+
+def reserve_sms(db: Session, request: Request, phone: str) -> None:
+    ip = request.client.host if request.client else "unknown"
+    limit(db, "ip:" + ip, 600, 15)
+    limit(db, "phone:" + phone, SMS_RESEND_SECONDS, 1)
+    limit(db, "phone:" + phone, 3600, 5)
+
+
+def limit(
+    db: Session, subject: str, seconds: int, maximum: int, detail: str = "Please wait before requesting another OTP",
+) -> None:
     now = utc_now()
     key = hmac.new(SECRET_KEY.encode(), f"{seconds}:{subject}".encode(), hashlib.sha256).hexdigest()
     table = OTPThrottle.__table__

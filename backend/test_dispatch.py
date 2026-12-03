@@ -7,7 +7,7 @@ from threading import Barrier
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
-from jose import jwt
+import jwt
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 

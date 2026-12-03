@@ -10,7 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
-from backend import billing, main, otp
+from backend import billing, legacy_auth, main, otp
 from backend.database import Base, get_db
 from backend.dispatch import utc_now
 from backend.models import Booking, DriverProfile, DriverSubscription, Fare, PaymentEvent, PaymentOrder, User
@@ -232,22 +232,21 @@ def test_health_database_failure(monkeypatch):
 def test_twilio_binding_and_throttle(commerce, monkeypatch):
     client, _, _, _ = commerce
     config = ("AC-test", "test-secret", "VA-test")
-    monkeypatch.setattr(main, "otp_provider", lambda _: config)
+    monkeypatch.setattr(legacy_auth, "otp_provider", lambda _: config)
     monkeypatch.setattr(otp, "provider", lambda _: config)
     sent = []
 
     def provider(_, resource, payload):
         sent.append((resource, payload))
-        return {"sid": "VEtest", "status": "pending" if resource == "Verifications" else "approved", "to": "+919822000000"}
+        return {"sid": ("VE" + "f" * 32), "status": "pending" if resource == "Verifications" else "approved", "to": "+919822000000"}
 
-    monkeypatch.setattr(main, "twilio", provider)
     monkeypatch.setattr(otp, "twilio", provider)
     request = {"phone": "9822000000", "purpose": "login"}
     assert client.post("/api/auth/otp/request", json=request).json() == {"detail": "OTP created"}
     assert client.post("/api/auth/otp/request", json=request | {"purpose": "reset"}).status_code == 429
     assert client.post("/api/auth/otp/verify", json=request | {"otp": "123456"}).json()["access_token"]
     assert client.post("/api/auth/otp/verify", json=request | {"otp": "123456"}).status_code == 400
-    assert sent[-1][1]["VerificationSid"] == "VEtest"
+    assert sent[-1][1]["VerificationSid"] == ("VE" + "f" * 32)
 
 
 def test_google_route_uses_server_distance_and_geocode(monkeypatch):

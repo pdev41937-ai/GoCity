@@ -122,18 +122,41 @@ try {
   await cdp('Emulation.setGeolocationOverride', { latitude: 23.0225, longitude: 72.5714, accuracy: 5 });
   await width(1440);
   await navigate('/');
-  await loaded('Welcome to GoCity');
-  await check('Welcome layout, logo and photo at six widths', async () => {
+  await loaded('How do you want to use GoCity Cruiser?');
+  await check('Role selection layout, logo and illustrations at six widths', async () => {
     for (const viewport of [360, 390, 768, 1024, 1440, 1920]) {
       await width(viewport);
       await overflow(viewport);
       await waitFor('[...document.images].every(image => image.complete && image.naturalWidth > 0)');
-      if ([390,1440].includes(viewport)) await screenshot('redesign-welcome-' + viewport);
+      if ([390,1440].includes(viewport)) await screenshot('role-selection-' + viewport);
+    }
+  });
+  await check('City vehicles honor reduced motion', async () => {
+    const vehicles = '[...document.querySelectorAll(".role-scene-vehicle")]';
+    try {
+      await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+      await waitFor(`${vehicles}.length === 2 && ${vehicles}.every(i => getComputedStyle(i).animationName !== "none")`);
+      await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await waitFor(`${vehicles}.every(i => getComputedStyle(i).animationName === "none")`);
+    } finally {
+      await cdp('Emulation.setEmulatedMedia', { features: [] });
+    }
+  });
+  await check('Role cards open mobile OTP and return to role selection', async () => {
+    for (const role of ['user', 'rider']) {
+      await evaluate(`document.querySelector('a[href="/login/${role}"]').click()`);
+      await waitFor(`location.pathname === '/login/${role}'`);
+      await loaded('Enter your mobile number');
+      if (await evaluate('Boolean(document.querySelector("input[type=password],input[type=email]"))')) {
+        throw new Error('Role selection opened a legacy sign-in form');
+      }
+      await click('Back');
+      await loaded('How do you want to use GoCity Cruiser?');
     }
   });
   await check('Password sign-in and rider navigation', async () => {
     await width(1440);
-    await click('Continue');
+    await navigate('/login');
     await loaded('Welcome back');
     await screenshot('redesign-login-1440');
     await fill('input[type=tel]', '9999999999');
@@ -282,7 +305,7 @@ try {
     await navigate('/driver');
     await loaded('No nearby requests');
     await click('Sign out');
-    await loaded('Welcome to GoCity');
+    await loaded('How do you want to use GoCity Cruiser?');
     await signIn('8888888888', 'GoCity123', '/driver');
     await loaded('No nearby requests');
     const offers = (await server('/api/drivers/me', driver)).offers;
@@ -339,17 +362,17 @@ try {
     await width(390);
     await evaluate('localStorage.removeItem("gocity-token"); sessionStorage.clear(); true');
     await navigate('/');
-    await loaded('Welcome to GoCity');
+    await loaded('How do you want to use GoCity Cruiser?');
     await fill('select[aria-label="Language"]', 'hi');
     await waitFor('document.documentElement.lang === "hi"');
-    await loaded('GoCity में आपका स्वागत है');
+    await loaded('आप GoCity Cruiser का उपयोग कैसे करना चाहते हैं?');
     await overflow(390);
     await fill('.language select', 'gu');
     await waitFor('document.documentElement.lang === "gu"');
-    await loaded('GoCity પર આપનું સ્વાગત છે');
+    await loaded('તમે GoCity Cruiser નો ઉપયોગ કેવી રીતે કરવા માંગો છો?');
     await overflow(390);
     await fill('.language select', 'en');
-    await loaded('Welcome to GoCity');
+    await loaded('How do you want to use GoCity Cruiser?');
   });
   if (errors.length) console.error(errors);
   writeFileSync(resolve(reportDirectory, 'redesign-browser-results.json'), JSON.stringify({ results, errors }, null, 2) + '\n');

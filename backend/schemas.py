@@ -1,58 +1,5 @@
 from datetime import datetime
-from typing import Literal
-from uuid import UUID
-from pydantic import BaseModel, EmailStr, Field
-
-
-class OTPRequest(BaseModel):
-    phone: str = Field(min_length=10, max_length=16)
-    purpose: str = "login"
-
-
-class OTPVerify(BaseModel):
-    phone: str
-    otp: str = Field(min_length=4, max_length=6)
-    purpose: str = "login"
-
-
-class RegisterRequest(BaseModel):
-    name: str = Field(min_length=2, max_length=100)
-    phone: str = Field(min_length=10, max_length=16)
-    password: str = Field(min_length=8, max_length=128)
-    role: str = "user"
-
-
-class LoginRequest(BaseModel):
-    phone: str
-    password: str
-
-
-class EmailOTPRequest(BaseModel):
-    email: EmailStr = Field(max_length=254)
-    purpose: Literal["register", "login", "reset"]
-
-
-class EmailOTPProof(BaseModel):
-    email: EmailStr = Field(max_length=254)
-    challenge_id: UUID
-    otp: str = Field(pattern=r"^[0-9]{6}$")
-
-
-class EmailRegisterRequest(RegisterRequest, EmailOTPProof):
-    pass
-
-
-class EmailPasswordResetRequest(EmailOTPProof):
-    new_password: str = Field(min_length=8, max_length=128)
-
-
-class EmailEnrollmentRequest(BaseModel):
-    email: EmailStr = Field(max_length=254)
-    current_password: str = Field(min_length=1, max_length=128)
-
-
-class EmailEnrollmentProof(EmailOTPProof):
-    current_password: str = Field(min_length=1, max_length=128)
+from pydantic import BaseModel, Field
 
 
 class BookingRequest(BaseModel):
@@ -113,17 +60,6 @@ class FareQuoteRequest(BaseModel):
 
 class SubscriptionRevokeRequest(BaseModel):
     reason: str = Field(min_length=5, max_length=250)
-
-
-class PasswordResetRequest(BaseModel):
-    phone: str
-    otp: str = Field(min_length=4, max_length=6)
-    new_password: str = Field(min_length=8, max_length=128)
-
-
-class PasswordChangeRequest(BaseModel):
-    current_password: str
-    new_password: str = Field(min_length=8, max_length=128)
 
 
 class ProfileUpdateRequest(BaseModel):

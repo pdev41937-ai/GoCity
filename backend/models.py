@@ -42,6 +42,19 @@ class OTPThrottle(Base):
     resets_at = Column(DateTime, nullable=False)
 
 
+class MobileChallenge(Base):
+    __tablename__ = "mobile_auth_challenges"
+    id = Column(String(36), primary_key=True)
+    provider_sid = Column(String(34), nullable=False, unique=True)
+    phone = Column(String(10), nullable=False, index=True)
+    enrollment_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
+    expires_at = Column(DateTime, nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    used = Column(Boolean, nullable=False, default=False)
+    registration_hash = Column(String(64), unique=True)
+    registration_expires_at = Column(DateTime)
+
+
 class EmailOTPChallenge(Base):
     __tablename__ = "email_otp_challenges"
     id = Column(String(36), primary_key=True)

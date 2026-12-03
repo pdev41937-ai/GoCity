@@ -1,7 +1,7 @@
 import os
 from datetime import datetime, timedelta, timezone
 from passlib.context import CryptContext
-from jose import jwt
+import jwt
 
 pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
 SECRET_KEY = os.getenv("JWT_SECRET", "local-development-only-change-me")

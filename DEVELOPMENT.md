@@ -33,6 +33,33 @@
 - Windows Application Control blocked the temporary PostgreSQL executor. The SQLite concurrency test passed. Run the same test with `GOCITY_TEST_POSTGRES_URL` on a permitted instance before deploying.
 - The MapLibre code loads on demand. Vite reports its size separately from the welcome and sign-in bundle.
 
+## Mobile authentication rollout
+
+Set `GOCITY_AUTH_MODE` on the FastAPI host. The frontend reads the mode from `/api/auth/options`.
+
+| Mode | Sign-in |
+| --- | --- |
+| `legacy` (default) | The current production sign-in and registration. |
+| `pilot` | The current sign-in plus passwordless SMS at `/mobile-login`. Signed-in users can verify or update their mobile number under **Account settings → Account security**. |
+| `sms` | Passwordless sign-in and registration at `/login`. The API leaves legacy email, password, OTP, and pilot enrollment routes unmounted. |
+
+The public role cards open `/login/user` and `/login/rider`, which use the mobile OTP flow in pilot or SMS mode. Keep `/login` available for existing sign-in during the pilot. Publish the role page alongside an API configured for mobile SMS.
+
+Configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_VERIFY_LOGIN_SID` on the API host. Use a Verify service configured for six-digit codes and SMS delivery to India. Keep the existing PostgreSQL `DATABASE_URL` and private `JWT_SECRET` in place. Alembic adds `mobile_auth_challenges` without rewriting account or business records.
+
+Keep production on `legacy` while validating delivery in a staging pilot. Verify a real SMS for a new account, an existing Rider, an existing Driver with KYC, and an administrator. Then use production `pilot` while existing users enroll their numbers. A saved number without phone verification grants no access to its legacy account. This read-only query counts accounts that still need enrollment or a valid Indian mobile number.
+
+```sql
+SELECT role, count(*)
+FROM users
+WHERE is_verified IS DISTINCT FROM TRUE OR phone !~ '^[6-9][0-9]{9}$'
+GROUP BY role;
+```
+
+Switch to `sms` only after live checks have passed, the query returns no rows, and administrators have confirmed their verified numbers receive SMS. Switching back to `pilot` restores legacy sign-in while retaining the SMS path for accounts created without passwords. Retain the Brevo settings and legacy dependencies through the pilot and rollback window.
+
+Run `npm run typecheck`, `npm run build`, and `python -m pytest -q backend`. For PostgreSQL integration, set both `DATABASE_URL` and `GOCITY_TEST_POSTGRES_URL` to an isolated test PostgreSQL database, run `python -m alembic -c backend/alembic.ini upgrade head`, and rerun the backend suite.
+
 <details>
 <summary>Imagegen prompts for the local assets</summary>
 

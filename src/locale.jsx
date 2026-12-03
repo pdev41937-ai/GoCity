@@ -1,8 +1,9 @@
 import { createContext, useContext, useMemo } from 'react';
 import { translations } from './translations';
 
-const identity = value => value;
-const Locale = createContext(identity);
+/** @typedef {(message: string, values?: Record<string, string | number>) => string} Translate */
+/** @type {import('react').Context<Translate>} */
+const Locale = createContext(message => message);
 
 export function LocaleProvider({ language, children }) {
   const translate = useMemo(() => (message, values) => {

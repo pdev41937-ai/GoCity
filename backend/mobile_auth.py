@@ -1,0 +1,231 @@
+"""Passwordless sign-in and staged phone enrollment."""
+from datetime import timedelta
+import hashlib
+import os
+import re
+import secrets
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from backend.database import get_db
+from backend.dispatch import utc_now
+from backend.models import MobileChallenge, User
+from backend.otp import SMS_RESEND_SECONDS, TwilioConfig, limit, reserve_sms, send_sms, twilio
+from backend.sessions import AccountProfile, account_profile, current_user, issue_session, revoke_sessions
+
+AuthMode = Literal["legacy", "pilot", "sms"]
+MobileNumber = Annotated[str, StringConstraints(pattern=r"^[6-9][0-9]{9}$")]
+MAX_ATTEMPTS = 5
+
+
+def auth_mode() -> AuthMode:
+    mode = os.getenv("GOCITY_AUTH_MODE", "legacy")
+    if mode not in ("legacy", "pilot", "sms"):
+        raise RuntimeError("GOCITY_AUTH_MODE must be legacy, pilot, or sms")
+    return mode
+
+
+def mobile_provider() -> TwilioConfig:
+    account = os.getenv("TWILIO_ACCOUNT_SID", "")
+    token = os.getenv("TWILIO_AUTH_TOKEN", "")
+    service = os.getenv("TWILIO_VERIFY_LOGIN_SID", "")
+    if not re.fullmatch(r"AC[0-9a-fA-F]{32}", account) or not token or not re.fullmatch(r"VA[0-9a-fA-F]{32}", service):
+        raise HTTPException(status_code=503, detail="SMS sign-in requires a configured Twilio Verify service. Contact GoCity support.")
+    return account, token, service
+
+
+def require_mobile() -> None:
+    if auth_mode() == "legacy":
+        raise HTTPException(status_code=404, detail="SMS sign-in is currently unavailable.")
+
+
+def require_pilot() -> None:
+    if auth_mode() != "pilot":
+        raise HTTPException(status_code=404, detail="Mobile enrollment is currently unavailable.")
+
+
+def no_store(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store"
+
+
+router = APIRouter(prefix="/api/auth/mobile", dependencies=[Depends(require_mobile), Depends(no_store)])
+enrollment_router = APIRouter(prefix="/api/auth/mobile/enroll", dependencies=[Depends(require_pilot), Depends(no_store)])
+
+
+class MobileRequest(BaseModel):
+    phone: MobileNumber
+
+
+class MobileCode(BaseModel):
+    challenge_id: UUID
+    otp: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class MobileRegistration(BaseModel):
+    registration_token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)]
+    role: Literal["user", "driver"]
+    language: Literal["en", "hi", "gu"] = "en"
+
+
+class ChallengeResponse(BaseModel):
+    challenge_id: UUID
+    resend_after_seconds: int = SMS_RESEND_SECONDS
+
+
+class SignedIn(BaseModel):
+    access_token: str
+    user: AccountProfile
+
+
+class RegistrationRequired(BaseModel):
+    registration_token: str
+
+
+def send_challenge(
+    db: Session, request: Request, phone: str, enrollment_user_id: int | None = None,
+) -> ChallengeResponse:
+    config = mobile_provider()
+    reserve_sms(db, request, phone)
+    try:
+        sid = send_sms(config, phone)
+    except HTTPException:
+        db.commit()
+        raise
+    row = db.scalar(select(MobileChallenge).where(MobileChallenge.provider_sid == sid).with_for_update())
+    if row is None:
+        row = MobileChallenge(id=str(uuid4()), provider_sid=sid, phone=phone,
+                              enrollment_user_id=enrollment_user_id, expires_at=utc_now() + timedelta(minutes=10))
+        db.add(row)
+    elif row.used or row.phone != phone or row.attempts >= MAX_ATTEMPTS or row.expires_at <= utc_now():
+        db.commit()
+        raise HTTPException(status_code=429, detail="Please wait for the previous OTP to expire before requesting another.")
+    elif row.enrollment_user_id != enrollment_user_id:
+        row.id = str(uuid4())
+        row.enrollment_user_id = enrollment_user_id
+    db.execute(update(MobileChallenge).where(
+        MobileChallenge.phone == phone,
+        MobileChallenge.provider_sid != sid,
+        MobileChallenge.used.is_(False),
+    ).values(used=True))
+    challenge = ChallengeResponse(challenge_id=row.id)
+    db.commit()
+    return challenge
+
+
+def verify_challenge(
+    db: Session, request: Request, payload: MobileCode, enrollment_user_id: int | None = None,
+) -> MobileChallenge:
+    config = mobile_provider()
+    ip = request.client.host if request.client else "unknown"
+    limit(db, f"mobile-check:{ip}", 600, 60, "Too many verification attempts. Try again later.")
+    db.commit()
+    row = db.scalar(select(MobileChallenge).where(
+        MobileChallenge.id == str(payload.challenge_id),
+        MobileChallenge.enrollment_user_id == enrollment_user_id,
+    ).with_for_update())
+    if not row or row.used or row.expires_at <= utc_now():
+        raise HTTPException(status_code=400, detail="OTP expired or already used. Request another OTP.")
+    if row.attempts >= MAX_ATTEMPTS:
+        raise HTTPException(status_code=429, detail="Too many attempts. Request another OTP after this one expires.")
+
+    result = twilio(config, "VerificationCheck", {"VerificationSid": row.provider_sid, "Code": payload.otp})
+    if result.get("status") != "approved" or result.get("sid") != row.provider_sid or result.get("to") != "+91" + row.phone:
+        row.attempts += 1
+        db.commit()
+        raise HTTPException(status_code=400, detail="Invalid or expired OTP.")
+    row.used = True
+    return row
+
+
+def registration_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def sign_in(user: User, db: Session) -> SignedIn:
+    profile = account_profile(user)
+    return SignedIn(access_token=issue_session(user, db), user=profile)
+
+
+@router.post("/request")
+def request_code(payload: MobileRequest, request: Request, db: Session = Depends(get_db)) -> ChallengeResponse:
+    return send_challenge(db, request, payload.phone)
+
+
+@router.post("/verify")
+def verify_code(payload: MobileCode, request: Request, db: Session = Depends(get_db)) -> SignedIn | RegistrationRequired:
+    challenge = verify_challenge(db, request, payload)
+    user = db.scalar(select(User).where(User.phone == challenge.phone).with_for_update())
+    if user is not None:
+        if not user.is_verified:
+            db.commit()
+            detail = ("Sign in with your existing method and verify your mobile number in Account settings."
+                      if auth_mode() == "pilot" else "This account needs mobile verification. Contact GoCity support.")
+            raise HTTPException(status_code=409, detail=detail)
+        return sign_in(user, db)
+
+    token = secrets.token_urlsafe(32)
+    challenge.registration_hash = registration_hash(token)
+    challenge.registration_expires_at = utc_now() + timedelta(minutes=10)
+    db.commit()
+    return RegistrationRequired(registration_token=token)
+
+
+@router.post("/register", status_code=201)
+def register(payload: MobileRegistration, db: Session = Depends(get_db)) -> SignedIn:
+    mobile_provider()
+    phone = db.execute(update(MobileChallenge).where(
+        MobileChallenge.registration_hash == registration_hash(payload.registration_token),
+        MobileChallenge.registration_expires_at > utc_now(),
+    ).values(registration_hash=None, registration_expires_at=None).returning(MobileChallenge.phone)).scalar_one_or_none()
+    if phone is None:
+        raise HTTPException(status_code=400, detail="Registration verification expired or already used. Request another OTP.")
+    user = User(name=payload.name, phone=phone, role=payload.role, language=payload.language, is_verified=True)
+    db.add(user)
+    try:
+        db.flush()
+        return sign_in(user, db)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="An account already exists for this number. Sign in with a new OTP.") from None
+
+
+@enrollment_router.post("/request")
+def request_enrollment(
+    payload: MobileRequest, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> ChallengeResponse:
+    return send_challenge(db, request, payload.phone, user.id)
+
+
+@enrollment_router.post("/verify")
+def verify_enrollment(
+    payload: MobileCode, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> AccountProfile | SignedIn:
+    user_id = user.id
+    challenge = verify_challenge(db, request, payload, user_id)
+    locked_user = db.scalar(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
+    if locked_user is None:
+        raise HTTPException(status_code=401, detail="This account is unavailable.")
+    existing = db.scalar(select(User.id).where(User.phone == challenge.phone, User.id != user_id))
+    if existing is not None:
+        db.commit()
+        raise HTTPException(status_code=409, detail="This mobile number is already in use.")
+    changed = locked_user.phone != challenge.phone
+    locked_user.phone = challenge.phone
+    locked_user.is_verified = True
+    try:
+        if changed:
+            revoke_sessions(db, user_id)
+            return sign_in(locked_user, db)
+        profile = account_profile(locked_user)
+        db.commit()
+        return profile
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This mobile number is already in use.") from None

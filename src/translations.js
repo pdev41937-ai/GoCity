@@ -320,6 +320,29 @@ Other session|अन्य सत्र|બીજું સત્ર
 Changing password…|पासवर्ड बदल रहा है…|પાસવર્ડ બદલાઈ રહ્યો છે…
 Change password & sign out|पासवर्ड बदलें और साइन आउट करें|પાસવર્ડ બદલો અને સાઇન આઉટ કરો
 A sedan and delivery rider on an Ahmedabad street|अहमदाबाद की सड़क पर सेडान और डिलीवरी राइडर|અમદાવાદના રસ્તા પર સેડાન અને ડિલિવરી રાઇડર
+How do you want to use {brand}?|आप {brand} का उपयोग कैसे करना चाहते हैं?|તમે {brand} નો ઉપયોગ કેવી રીતે કરવા માંગો છો?
+Choose your role to continue|आगे बढ़ने के लिए अपनी भूमिका चुनें|આગળ વધવા તમારી ભૂમિકા પસંદ કરો
+Continue as|जारी रखें|આગળ વધો
+Continue as User|यूज़र के रूप में जारी रखें|યુઝર તરીકે આગળ વધો
+Continue as Rider|राइडर के रूप में जारी रखें|રાઇડર તરીકે આગળ વધો
+Book rides, send parcels and track everything.|राइड बुक करें, पार्सल भेजें और सब कुछ ट्रैक करें।|રાઇડ બુક કરો, પાર્સલ મોકલો અને બધું ટ્રૅક કરો.
+Accept ride and delivery requests, earn on the go.|राइड और डिलीवरी अनुरोध स्वीकार करें और रास्ते में कमाएँ।|રાઇડ અને ડિલિવરીની વિનંતીઓ સ્વીકારો અને કમાઓ.
+Mobile sign-in is currently unavailable. Contact GoCity support.|मोबाइल साइन-इन अभी उपलब्ध नहीं है। GoCity सहायता से संपर्क करें।|મોબાઇલ સાઇન-ઇન હાલમાં ઉપલબ્ધ નથી. GoCity સહાયનો સંપર્ક કરો.
+Loading sign-in options|साइन-इन विकल्प लोड हो रहे हैं|સાઇન-ઇન વિકલ્પો લોડ થઈ રહ્યા છે
+Enter your mobile number|अपना मोबाइल नंबर दर्ज करें|તમારો મોબાઇલ નંબર દાખલ કરો
+Continue with OTP|OTP से जारी रखें|OTP સાથે આગળ વધો
+Continue with SMS OTP|SMS OTP से जारी रखें|SMS OTP સાથે આગળ વધો
+Verify and Continue|सत्यापित करें और जारी रखें|ચકાસો અને આગળ વધો
+Resend OTP|OTP फिर से भेजें|OTP ફરી મોકલો
+Resend OTP in {seconds}s|{seconds} सेकंड में OTP फिर भेजें|{seconds} સેકન્ડ પછી OTP ફરી મોકલો
+Rider|यात्री|મુસાફર
+Driver|चालक|ડ્રાઇવર
+Verify your mobile number|अपना मोबाइल नंबर सत्यापित करें|તમારો મોબાઇલ નંબર ચકાસો
+Update verified mobile number|सत्यापित मोबाइल नंबर बदलें|ચકાસેલો મોબાઇલ નંબર બદલો
+Mobile number verified.|मोबाइल नंबर सत्यापित हो गया।|મોબાઇલ નંબર ચકાસાઈ ગયો છે.
+Enter a 10-digit Indian mobile number.|10 अंकों का भारतीय मोबाइल नंबर दर्ज करें।|10 અંકનો ભારતીય મોબાઇલ નંબર દાખલ કરો.
+India country code|भारत का देश कोड|ભારતનો દેશ કોડ
+SMS sign-in requires a configured Twilio Verify service. Contact GoCity support.|SMS साइन-इन के लिए Twilio Verify सेवा सेट अप होनी चाहिए। GoCity सहायता से संपर्क करें।|SMS સાઇન-ઇન માટે Twilio Verify સેવા સેટ કરેલી હોવી જોઈએ. GoCity સહાયનો સંપર્ક કરો.
 Verify your number|अपना नंबर सत्यापित करें|તમારો નંબર ચકાસો
 Administrator sign-in|एडमिन साइन इन|ઍડમિન સાઇન ઇન
 Hide password|पासवर्ड छिपाएँ|પાસવર્ડ છુપાવો

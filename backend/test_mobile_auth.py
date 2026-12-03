@@ -1,0 +1,265 @@
+﻿from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+import os
+import subprocess
+import sys
+from urllib.parse import parse_qs
+from uuid import uuid4
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from backend import mobile_auth, otp
+from backend.database import SessionLocal, engine
+from backend.main import app
+from backend.models import DriverProfile, MobileChallenge, User
+from backend.security import hash_password
+
+CODE = "206481"
+BASE = "/api/auth/mobile"
+
+
+def number() -> str:
+    return str(6000000000 + uuid4().int % 4000000000)
+
+
+def authorization(session: dict) -> dict[str, str]:
+    return {"Authorization": "Bearer " + session["access_token"]}
+
+
+@pytest.fixture
+def pilot(monkeypatch):
+    monkeypatch.setenv("GOCITY_AUTH_MODE", "pilot")
+    monkeypatch.setenv("TWILIO_ACCOUNT_SID", "AC" + "a" * 32)
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "transport-test-only")
+    monkeypatch.setenv("TWILIO_VERIFY_LOGIN_SID", "VA" + "b" * 32)
+    clock = [mobile_auth.utc_now()]
+    monkeypatch.setattr(mobile_auth, "utc_now", lambda: clock[0])
+    monkeypatch.setattr(otp, "utc_now", lambda: clock[0])
+    verifications = {}
+    requests = []
+
+    def transport(request):
+        assert request.url.host == "verify.twilio.com"
+        assert request.url.path.startswith("/v2/Services/VA" + "b" * 32)
+        assert request.headers["authorization"].startswith("Basic ")
+        form = parse_qs(request.content.decode())
+        requests.append(form)
+        if request.url.path.endswith("/Verifications"):
+            phone = form["To"][0]
+            assert phone.startswith("+91") and form["Channel"] == ["sms"]
+            sid = next((sid for sid, value in verifications.items() if value == phone), None)
+            if not sid:
+                sid = "VE" + uuid4().hex
+                verifications[sid] = phone
+            return httpx.Response(201, json={"sid": sid, "status": "pending", "to": phone})
+        sid = form["VerificationSid"][0]
+        phone = verifications.get(sid)
+        if not phone:
+            return httpx.Response(404)
+        approved = form["Code"] == [CODE]
+        if approved:
+            del verifications[sid]
+        return httpx.Response(200, json={"sid": sid, "status": "approved" if approved else "pending", "to": phone})
+
+    pilot_app = FastAPI()
+    pilot_app.include_router(app.router)
+    pilot_app.include_router(mobile_auth.enrollment_router)
+    with httpx.Client(transport=httpx.MockTransport(transport)) as twilio:
+        monkeypatch.setattr(otp.httpx, "post", twilio.post)
+        with TestClient(pilot_app, client=(uuid4().hex, 1)) as client:
+            yield client, clock, requests
+
+
+def request_code(client, phone, path=BASE, headers=None):
+    response = client.post(path + "/request", json={"phone": phone}, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert set(response.json()) == {"challenge_id", "resend_after_seconds"}
+    assert response.json()["resend_after_seconds"] == 60
+    return {"challenge_id": response.json()["challenge_id"], "otp": CODE}
+
+
+@pytest.mark.parametrize("invalid", ["5123456789", "912345678", "91234567890", "+919123456789", "९१२३४५६७८९", "9aaaaaaaaa"])
+def test_indian_number_validation(pilot, invalid):
+    client, _, transport = pilot
+    assert client.post(BASE + "/request", json={"phone": invalid}).status_code == 422
+    assert not transport
+
+
+@pytest.mark.parametrize("role", ["user", "driver"])
+def test_signup_then_signin_preserves_identity_and_role(pilot, role):
+    client, clock, _ = pilot
+    phone = number()
+    proof = request_code(client, phone)
+    assert client.post(BASE + "/verify", json={**proof, "otp": "000000"}).status_code == 400
+    assert client.post(BASE + "/verify", json={**proof, "otp": "12345"}).status_code == 422
+    verified = client.post(BASE + "/verify", json=proof)
+    assert set(verified.json()) == {"registration_token"}
+    token = verified.json()["registration_token"]
+    payload = {"registration_token": token, "name": "  SMS account  ", "role": role, "language": "gu"}
+    assert client.get("/api/auth/me", headers={"Authorization": "Bearer " + token}).status_code == 401
+    assert client.post(BASE + "/verify", json=proof).status_code == 400
+    assert client.post(BASE + "/register", json={**payload, "role": "admin"}).status_code == 422
+    assert client.post(BASE + "/register", json={**payload, "registration_token": "A" * 43}).status_code == 400
+    created = client.post(BASE + "/register", json=payload)
+    assert created.status_code == 201
+    session = created.json()
+    assert session["user"]["phone_verified"] and session["user"]["language"] == "gu"
+    assert session["user"]["phone"] == phone and session["user"]["name"] == "SMS account"
+    assert client.post(BASE + "/register", json=payload).status_code == 400
+    assert client.get("/api/auth/me", headers=authorization(session)).json() == session["user"]
+    assert client.get("/api/drivers/me", headers=authorization(session)).status_code == (200 if role == "driver" else 403)
+    if role == "driver":
+        assert client.get("/api/drivers/me", headers=authorization(session)).json()["document_status"] == "not_uploaded"
+    with SessionLocal() as db:
+        user = db.get(User, session["user"]["id"])
+        assert user.password_hash is None and user.email is None
+
+    clock[0] += timedelta(seconds=60)
+    login = client.post(BASE + "/verify", json=request_code(client, phone)).json()
+    assert login["user"] == session["user"]
+    assert login["access_token"] != session["access_token"]
+
+
+def test_resend_cooldown_attempt_limit_and_expiry(pilot):
+    client, clock, calls = pilot
+    phone = number()
+    proof = request_code(client, phone)
+    assert client.post(BASE + "/request", json={"phone": phone}).status_code == 429
+    for _ in range(4):
+        assert client.post(BASE + "/verify", json={**proof, "otp": "999999"}).status_code == 400
+    clock[0] += timedelta(minutes=1)
+    assert request_code(client, phone) == proof
+    assert client.post(BASE + "/verify", json={**proof, "otp": "999999"}).status_code == 400
+    assert client.post(BASE + "/verify", json=proof).status_code == 429
+    assert len(calls) == 7
+    clock[0] += timedelta(minutes=9)
+    assert client.post(BASE + "/verify", json=proof).status_code == 400
+
+
+def test_registration_proof_expires(pilot):
+    client, clock, _ = pilot
+    proof = request_code(client, number())
+    verified = client.post(BASE + "/verify", json=proof).json()
+    clock[0] += timedelta(minutes=10)
+    response = client.post(BASE + "/register", json={**verified, "name": "Expired proof", "role": "user"})
+    assert response.status_code == 400
+    with SessionLocal() as db:
+        row = db.get(MobileChallenge, proof["challenge_id"])
+        assert row.registration_hash and row.registration_hash != verified["registration_token"]
+        assert db.scalar(select(User.id).where(User.phone == row.phone)) is None
+
+
+def test_existing_legacy_account_requires_enrollment(pilot):
+    client, clock, _ = pilot
+    phone = number()
+    password = "LegacyAccount123"
+    with SessionLocal.begin() as db:
+        user = User(phone=phone, email="legacy-" + uuid4().hex + "@example.com", name="Legacy Driver",
+                    password_hash=hash_password(password), role="driver")
+        db.add(user)
+        db.flush()
+        user_id = user.id
+        db.add(DriverProfile(user_id=user_id, city="Ahmedabad", role="ride", document_status="approved"))
+    response = client.post(BASE + "/verify", json=request_code(client, phone))
+    assert response.status_code == 409
+    assert "access_token" not in response.json()
+    session = client.post("/api/auth/login", json={"phone": phone, "password": password}).json()
+    headers = authorization(session)
+    assert client.post(BASE + "/enroll/request", json={"phone": phone}).status_code in {401, 403}
+
+    clock[0] += timedelta(minutes=1)
+    enrollment = request_code(client, phone, BASE + "/enroll", headers)
+    assert client.post(BASE + "/verify", json=enrollment).status_code == 400
+    verified = client.post(BASE + "/enroll/verify", json=enrollment, headers=headers)
+    assert verified.status_code == 200 and verified.json()["phone_verified"]
+    assert verified.json()["id"] == user_id
+    clock[0] += timedelta(minutes=1)
+    login = client.post(BASE + "/verify", json=request_code(client, phone)).json()
+    assert login["user"]["id"] == user_id and login["user"]["role"] == "driver"
+    assert client.get("/api/drivers/me", headers=authorization(login)).json()["document_status"] == "approved"
+
+
+def test_pilot_mobile_change_revokes_previous_sessions(pilot):
+    client, _, _ = pilot
+    phone, new_phone = number(), number()
+    password = "LegacyAccount123"
+    with SessionLocal.begin() as db:
+        db.add(User(phone=phone, name="Existing Rider", password_hash=hash_password(password), role="user"))
+    session = client.post("/api/auth/login", json={"phone": phone, "password": password}).json()
+    headers = authorization(session)
+    proof = request_code(client, new_phone, BASE + "/enroll", headers)
+    changed = client.post(BASE + "/enroll/verify", json=proof, headers=headers)
+    assert changed.status_code == 200
+    new_session = changed.json()
+    assert new_session["user"]["id"] == session["user"]["id"]
+    assert new_session["user"]["phone"] == new_phone
+    assert client.get("/api/auth/me", headers=headers).status_code == 401
+    assert client.get("/api/auth/me", headers=authorization(new_session)).status_code == 200
+
+
+def test_registration_grant_is_atomic(pilot):
+    client, _, _ = pilot
+    verified = client.post(BASE + "/verify", json=request_code(client, number())).json()
+    payload = {**verified, "name": "Concurrent registration", "role": "user"}
+
+    def submit(_):
+        return client.post(BASE + "/register", json=payload).status_code
+
+    with ThreadPoolExecutor(2) as workers:
+        assert sorted(workers.map(submit, range(2))) == [201, 400]
+
+
+@pytest.mark.skipif(engine.dialect.name != "postgresql", reason="Requires PostgreSQL row locks")
+def test_postgres_concurrent_verification_consumes_the_challenge_once(pilot):
+    client, _, calls = pilot
+    proof = request_code(client, number())
+
+    def submit(_):
+        return client.post(BASE + "/verify", json=proof).status_code
+
+    with ThreadPoolExecutor(2) as workers:
+        assert sorted(workers.map(submit, range(2))) == [200, 400]
+    assert len(calls) == 2
+
+
+def test_sms_provider_configuration_fails_closed(pilot, monkeypatch):
+    client, _, calls = pilot
+    monkeypatch.delenv("TWILIO_VERIFY_LOGIN_SID")
+    monkeypatch.setenv("OTP_PROVIDER", "mock")
+    assert client.get("/api/auth/options").json()["mobile_sms_available"] is False
+    response = client.post(BASE + "/request", json={"phone": number()})
+    assert response.status_code == 503 and "Twilio Verify" in response.json()["detail"]
+    assert len(calls) == 0
+
+
+def test_legacy_default_keeps_password_routes_and_disables_new_sms(monkeypatch):
+    monkeypatch.delenv("GOCITY_AUTH_MODE", raising=False)
+    client = TestClient(app)
+    assert client.post(BASE + "/request", json={"phone": number()}).status_code == 404
+    assert client.post("/api/auth/login", json={"phone": number(), "password": "unknown"}).status_code == 401
+
+
+def test_sms_mode_does_not_mount_legacy_authentication():
+    subprocess.run([sys.executable, "-c", """
+import sys
+from fastapi.testclient import TestClient
+from backend.main import app
+
+client = TestClient(app)
+paths = client.get("/openapi.json").json()["paths"]
+assert "backend.email_otp" not in sys.modules
+assert "/api/auth/me" in paths
+assert "/api/auth/mobile/request" in paths
+assert "/api/auth/mobile/verify" in paths
+assert "/api/auth/mobile/register" in paths
+assert not any(path.startswith(("/api/auth/email/", "/api/auth/password/", "/api/auth/phone/",
+                                "/api/auth/otp/", "/api/auth/mobile/enroll/")) for path in paths)
+for path in ("/api/auth/login", "/api/auth/register"):
+    assert client.post(path, json={}).status_code == 404
+assert client.get("/api/auth/options").json()["mobile_auth"] == "sms"
+"""], env={**os.environ, "GOCITY_AUTH_MODE": "sms"}, check=True)

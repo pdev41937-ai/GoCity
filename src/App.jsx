@@ -1,9 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bell, CarFront, CircleHelp, ClipboardCheck, CreditCard, FileText, Gauge, House, LogOut, MapPin, Menu, Package, Settings, ShieldCheck, Truck, UserRound, UsersRound, Wallet, WifiOff, X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { API_BASE, getToken, setToken, api } from './api';
-import { AuthScreen, Language, Logo, Welcome, useAuthOptions, useResendCountdown } from './Auth';
+import { AuthLayout, Language, Logo, useAuthOptions } from './Auth';
+import { ChangePassword, EmailEnrollment, LegacyAuth } from './auth/LegacyAuth';
+import { MobileAuth, MobileForm } from './auth/MobileAuth';
+import { driverSignInPath } from './auth/mobile';
+import { RoleSelectionPage } from './roles/RoleSelectionPage';
+import { roleForLoginPath } from './roles/paths';
 import { BookingPage, BookingRoute, Empty, ErrorText, isActive, statusName, Tracking } from './Booking';
 import { AdminDashboard, DriverDashboard } from './Operations';
 import { money, titleCase } from './brand';
@@ -23,19 +28,20 @@ function usePreference(key, fallback) {
   return [value, setValue];
 }
 
-function Portal({ profile, signOut, dark, setDark, language, setLanguage, refreshProfile }) {
+function Portal({ profile, signOut, signInMobile, dark, setDark, language, setLanguage, refreshProfile }) {
   const t = useLocale();
   const client = useQueryClient();
   const [expanded, setExpanded] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
   const route = useLocation();
+  const authOptions = useAuthOptions({ enabled: route.pathname.startsWith(`${homePath(profile.role)}/settings`) });
   const base = homePath(profile.role);
   const items = menu[profile.role];
   const primary = items.slice(0, profile.role === 'user' ? 4 : 3);
   const section = items.find(([, path]) => path === route.pathname)?.[0] || (route.pathname.includes('tracking') ? 'Live tracking' : 'GoCity Cruiser');
   const [addresses, setAddresses] = usePreference(`gocity-addresses-${profile.id}`, []);
   const [emergency, setEmergency] = usePreference(`gocity-emergency-${profile.id}`, '');
-  const profileSettings = { profile, dark, setDark, language, setLanguage, refreshProfile, signOut, emergency, setEmergency, base };
+  const profileSettings = { profile, dark, setDark, language, setLanguage, refreshProfile, signOut, emergency, setEmergency, base, authOptions, signInMobile };
 
   useEffect(() => { setExpanded(false); }, [route.pathname]);
   useEffect(() => {
@@ -102,7 +108,10 @@ function Portal({ profile, signOut, dark, setDark, language, setLanguage, refres
         {profile.role === 'driver' && <>{['home', 'trips', 'earnings', 'onboarding', 'subscriptions'].map(page => <Route key={page} index={page === 'home'} path={page === 'home' ? undefined : page} element={<DriverDashboard page={page} profile={profile} dark={dark} />} />)}</>}
         {profile.role === 'admin' && <>{['home', 'users', 'drivers', 'verification', 'rides', 'deliveries', 'vehicles', 'fares', 'support', 'audit', 'subscriptions', 'revenue', 'bookings'].map(page => <Route key={page} index={page === 'home'} path={page === 'home' ? undefined : page} element={<AdminDashboard page={page} dark={dark} />} />)}</>}
         <Route path="settings" element={<AccountSettings {...profileSettings} />} />
-        <Route path="settings/password" element={<ChangePassword backUrl={`${base}/settings`} signOut={signOut} />} />
+        <Route path="settings/password" element={authOptions.isPending ? <div className="skeleton" role="status" />
+          : authOptions.isSuccess && authOptions.data.mobile_auth !== 'sms'
+            ? <ChangePassword backUrl={`${base}/settings`} signOut={signOut} />
+            : <Navigate to={`${base}/settings`} replace />} />
         {profile.role !== 'admin' && <><Route path="notifications" element={<Notifications />} /><Route path="support" element={<Support />} /></>}
         <Route path="*" element={<Navigate to={base} replace />} />
       </Routes>
@@ -204,54 +213,7 @@ function Support() {
     {tickets.data?.map(ticket => <details key={ticket.id}><summary>{ticket.subject} · {t(titleCase(ticket.status))}</summary><p>{ticket.message}</p></details>)}
   </section>;
 }
-function EmailEnrollment({ profile, refreshProfile }) {
-  const t = useLocale();
-  const options = useAuthOptions();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [otp, setOtp] = useState('');
-  const [challenge, setChallenge] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const seconds = useResendCountdown(challenge?.resendAt);
-
-  async function enroll(verify) {
-    setError('');
-    setBusy(true);
-    try {
-      const body = { email, current_password: password };
-      if (verify) {
-        await api('/api/auth/email/enroll/verify', { method: 'POST', body: { ...body, challenge_id: challenge.id, otp } });
-        setPassword('');
-        setChallenge(null);
-        await refreshProfile();
-      } else {
-        const result = await api('/api/auth/email/enroll/request', { method: 'POST', body });
-        setChallenge({ id: result.challenge_id, resendAt: Date.now() + result.resend_after_seconds * 1000 });
-        setOtp('');
-      }
-    } catch (cause) { setError(cause.message); }
-    finally { setBusy(false); }
-  }
-
-  if (profile.email) return <p>{t('Verified email')}{' '}{profile.email}</p>;
-  if (!options.data?.email_otp) return null;
-  return <details><summary>{t('Add a recovery email')}</summary>
-    <form className="stack phone-change" onSubmit={event => { event.preventDefault(); enroll(Boolean(challenge)); }}>
-      <label>{t('Email address')}<input required type="email" autoComplete="email" maxLength={254} readOnly={!!challenge} value={email} onChange={e => setEmail(e.target.value)} /></label>
-      <label>{t('Current password')}<input required type="password" autoComplete="current-password" maxLength={128} value={password} onChange={e => setPassword(e.target.value)} /></label>
-      {challenge && <label>{t('Verification code')}<input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} /></label>}
-      {error && <p className="error" role="alert">{t(error)}</p>}
-      <button className="btn secondary" disabled={busy}>{t(challenge ? 'Verify your email' : 'Send code')}</button>
-      {challenge && <div className="actions">
-        <button className="text-btn" type="button" disabled={busy || !password || seconds > 0} onClick={() => enroll(false)}>{seconds ? t('Resend code in {seconds}s', { seconds }) : t('Resend code')}</button>
-        <button className="text-btn" type="button" disabled={busy} onClick={() => { setChallenge(null); setError(''); }}>{t('Change email address')}</button>
-      </div>}
-    </form>
-  </details>;
-}
-
-function AccountSettings({ profile, refreshProfile, signOut, dark, setDark, language, setLanguage, emergency, setEmergency, base }) {
+function AccountSettings({ profile, refreshProfile, signOut, dark, setDark, language, setLanguage, emergency, setEmergency, base, authOptions, signInMobile }) {
   const t = useLocale();
   const update = useMutation({ mutationFn: body => api('/api/auth/me', { method: 'PATCH', body }), onSuccess: refreshProfile });
   const sessions = useQuery({ queryKey: ['account-sessions', profile.id], queryFn: () => api('/api/auth/sessions') });
@@ -276,57 +238,21 @@ function AccountSettings({ profile, refreshProfile, signOut, dark, setDark, lang
     </details>}
   </section><section className="card settings-card">
     <h2>{t("Account security")}</h2>
-    <EmailEnrollment profile={profile} refreshProfile={refreshProfile} />
-    <Link className="btn secondary sign-out" to={`${base}/settings/password`}><ShieldCheck size={18} /> {t("Change password")}</Link>
+    {authOptions.data?.mobile_auth === 'pilot' && <details>
+      <summary>{t(profile.phone_verified ? 'Update verified mobile number' : 'Verify your mobile number')}</summary>
+      <MobileForm flow="enroll" initialPhone={profile.phone} available={!!authOptions.data.mobile_sms_available}
+        onVerified={refreshProfile} onSession={signInMobile} />
+    </details>}
+    {authOptions.isSuccess && authOptions.data.mobile_auth !== 'sms' && <>
+      <EmailEnrollment profile={profile} refreshProfile={refreshProfile} options={authOptions} />
+      <Link className="btn secondary sign-out" to={`${base}/settings/password`}><ShieldCheck size={18} /> {t("Change password")}</Link>
+    </>}
     <h2>{t("Active sessions")}</h2>
     <ErrorText error={sessions.error || logoutAll.error} />
     {sessions.data?.length === 0 && <p className="muted">{t("No active sessions to show.")}</p>}
     {sessions.data?.map((item, index) => <div className="address-row" key={index}><span>{t(item.current ? 'This session' : 'Other session')}</span><small>{new Date(item.created_at).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}</small></div>)}
     <div className="actions"><button className="btn secondary" onClick={signOut}><LogOut size={18} /> {t("Sign out")}</button><button className="btn secondary" onClick={() => logoutAll.mutate()} disabled={logoutAll.isPending}>{t("Sign out everywhere")}</button></div>
   </section></div>;
-}
-
-function ChangePassword({ backUrl, signOut }) {
-  const t = useLocale();
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  async function submit(event) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const fields = new FormData(form);
-    const next = fields.get('next');
-    if (next !== fields.get('confirm')) {
-      setError('The new passwords do not match.');
-      return;
-    }
-    setError('');
-    setSaving(true);
-    try {
-      await api('/api/auth/password/change', {
-        method: 'POST',
-        body: { current_password: fields.get('current'), new_password: next },
-      });
-      form.reset();
-      signOut(true);
-    } catch (cause) {
-      setError(cause.message);
-      setSaving(false);
-    }
-  }
-
-  return <section className="card settings-card">
-    <Link className="back-link" to={backUrl}>{t("Back to settings")}</Link>
-    <h1>{t("Change password")}</h1>
-    <p className="muted">{t("Confirm your current password. Changing it signs you out on all devices.")}</p>
-    <form className="stack" onSubmit={submit}>
-      <label>{t("Current password")}<input name="current" type="password" autoComplete="current-password" required /></label>
-      <label>{t("New password")}<input name="next" type="password" autoComplete="new-password" minLength={8} maxLength={128} required /></label>
-      <label>{t("Confirm new password")}<input name="confirm" type="password" autoComplete="new-password" minLength={8} maxLength={128} required /></label>
-      <ErrorText error={error} />
-      <button className="btn primary" disabled={saving}>{t(saving ? 'Changing password…' : 'Change password & sign out')}</button>
-    </form>
-  </section>;
 }
 
 export default function App() {
@@ -342,29 +268,42 @@ function AppRoutes({ language, setLanguage }) {
   const [role, setRole] = usePreference('gocity-role', 'user');
   const [dark, setDark] = usePreference('gocity-dark', false);
   const [token, updateToken] = useState(getToken);
+  const [authLanding, setAuthLanding] = useState(null);
   const user = useQuery({ queryKey: ['session', token], enabled: !!token, retry: false, queryFn: () => api('/api/auth/me', { token }) });
   useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; }, [dark]);
   useEffect(() => { document.documentElement.lang = language; }, [language]);
   useEffect(() => {
-    if (user.error && [401, 403].includes(user.error.status)) { setToken(null); updateToken(null); client.clear(); }
+    if (pathname === authLanding) setAuthLanding(null);
+  }, [authLanding, pathname]);
+  useEffect(() => {
+    if (user.error && [401, 403].includes(user.error.status)) {
+      setToken(null); updateToken(null); setAuthLanding(null); client.clear();
+    }
   }, [client, user.error]);
 
   function signOut(alreadyRevoked) {
     const previous = getToken();
     setToken(null);
     updateToken(null);
+    setAuthLanding(null);
     client.clear();
     navigate('/', { replace: true });
     if (previous && alreadyRevoked !== true) api('/api/auth/logout', { method: 'POST', token: previous }).catch(() => {});
   }
-  function signIn(nextToken, account, remember) {
+  function signIn(nextToken, account, remember, destination = homePath(account.role)) {
     client.clear();
     client.setQueryData(['session', nextToken], account);
     setToken(nextToken, remember);
+    setAuthLanding(destination);
     updateToken(nextToken);
     if (account.role !== 'admin') setRole(account.role);
     if (account.language) setLanguage(account.language);
-    navigate(homePath(account.role), { replace: true });
+    navigate(destination, { replace: true });
+  }
+  const signInMobile = ({ access_token, user: account }) => signIn(access_token, account, false);
+  async function completeRoleSignIn({ access_token: accessToken, user: account }) {
+    const destination = account.role === 'driver' ? await driverSignInPath(accessToken) : homePath(account.role);
+    signIn(accessToken, account, false, destination);
   }
   const protectedPage = /^\/(app|driver|admin)(\/|$)/.test(pathname) && pathname !== '/admin/login';
 
@@ -373,13 +312,39 @@ function AppRoutes({ language, setLanguage }) {
   if (token && user.isError && ![401, 403].includes(user.error.status)) return <main className="session-loading"><Logo /><ErrorText error={user.error} /><button className="btn primary" onClick={() => user.refetch()}>{t("Retry")}</button><button className="btn secondary" onClick={signOut}>{t("Sign out")}</button></main>;
   if (user.data) {
     const base = homePath(user.data.role);
-    if (!protectedPage || (pathname !== base && !pathname.startsWith(base + '/'))) return <Navigate to={base} replace />;
-    return <Routes><Route path={`${base}/*`} element={<Portal key={user.data.id} profile={user.data} dark={dark} setDark={setDark} language={language} setLanguage={setLanguage} signOut={signOut} refreshProfile={user.refetch} />} /></Routes>;
+    if (!protectedPage || (pathname !== base && !pathname.startsWith(base + '/'))) return <Navigate to={authLanding ?? base} replace />;
+    return <Routes><Route path={`${base}/*`} element={<Portal key={user.data.id} profile={user.data} dark={dark} setDark={setDark} language={language} setLanguage={setLanguage} signOut={signOut} signInMobile={signInMobile} refreshProfile={user.refetch} />} /></Routes>;
   }
   if (protectedPage) return <Navigate to={pathname.startsWith('/admin') ? '/admin/login' : '/'} replace />;
-  if (pathname === '/') return <Welcome {...{ role, setRole, language, setLanguage, navigate }} />;
+  if (pathname === '/') return <RoleSelectionPage language={language} setLanguage={setLanguage} />;
+  return <SignInRoute key={pathname} {...{ pathname, role, language, navigate, signIn, signInMobile, completeRoleSignIn }} />;
+}
+
+function SignInRoute({ pathname, role, language, navigate, signIn, signInMobile, completeRoleSignIn }) {
+  const t = useLocale();
+  const auth = useAuthOptions();
+  const selectedRole = roleForLoginPath(pathname);
+  const back = () => navigate('/', { replace: Boolean(selectedRole) });
   const admin = pathname === '/admin/login';
   const mode = { '/login': 'login', '/register': 'register', '/otp': 'otp', '/forgot': 'forgot', '/admin/login': 'login' }[pathname];
-  if (!mode) return <Navigate to="/" replace />;
-  return <AuthScreen role={role} admin={admin} mode={mode} changeMode={value => navigate('/' + value)} onBack={() => navigate('/')} onComplete={signIn} />;
+  if (!selectedRole && !mode && pathname !== '/mobile-login') return <Navigate to="/" replace />;
+  if (auth.isPending) return <div className="session-loading" role="status"><Logo />{t('Loading sign-in options')}</div>;
+  if (auth.isError) return <AuthLayout onBack={back}>
+    <ErrorText error={auth.error} /><button className="btn primary" onClick={() => auth.refetch()}>{t('Retry')}</button>
+  </AuthLayout>;
+
+  const authMode = auth.data.mobile_auth;
+  if (selectedRole) {
+    return <MobileAuth role={selectedRole} lockRole language={language} available={!!auth.data.mobile_sms_available}
+      unavailableMessage={authMode === 'pilot' || authMode === 'sms' ? undefined : 'Mobile sign-in is currently unavailable. Contact GoCity support.'}
+      onBack={back} onSession={completeRoleSignIn} />;
+  }
+  if (authMode === 'sms' && pathname !== '/login') return <Navigate to="/login" replace />;
+  if (pathname === '/mobile-login' && authMode !== 'pilot') return <Navigate to="/login" replace />;
+  if (authMode === 'sms' || pathname === '/mobile-login') {
+    return <MobileAuth role={role} language={language} available={!!auth.data.mobile_sms_available}
+      onBack={authMode === 'pilot' ? () => navigate('/login') : back} onSession={signInMobile} />;
+  }
+  return <LegacyAuth role={role} admin={admin} mode={mode} options={auth} changeMode={value => navigate('/' + value)}
+    openMobile={authMode === 'pilot' ? () => navigate('/mobile-login') : undefined} onBack={back} onComplete={signIn} />;
 }
