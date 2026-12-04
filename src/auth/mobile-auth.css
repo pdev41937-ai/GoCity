@@ -137,6 +137,7 @@
 
 .mobile-otp-title { color: var(--ink); font-weight: 650; }
 .mobile-masked-phone { margin: 4px 0 14px; color: var(--sub); font-weight: 600; }
+.mobile-otp-title + .otp-row { margin-top: 10px; }
 .mobile-auth-panel .otp-row { gap: clamp(4px, 2vw, 10px); }
 .mobile-auth-panel .otp-row input:not([type=checkbox]) {
   min-height: clamp(43px, 12vw, 55px);
@@ -147,6 +148,7 @@
   font-weight: 650;
 }
 .mobile-auth-panel .otp-row input::placeholder { color: var(--sub); opacity: 1; }
+.mobile-auth-panel .otp-row input:disabled { opacity: 1; background: #f8fbff; }
 
 .mobile-auth-panel .btn.primary {
   position: relative;

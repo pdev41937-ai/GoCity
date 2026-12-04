@@ -39,7 +39,7 @@ export function OtpInput({ value, disabled, onChange }: {
     {value.map((digit, index) => <input key={index}
       ref={element => { fields.current[index] = element; }}
       aria-label={t('Digit {number} of 6', { number: index + 1 })}
-      autoFocus={index === 0} autoComplete={index === 0 ? 'one-time-code' : 'off'}
+      autoFocus={index === 0 && !disabled} autoComplete={index === 0 ? 'one-time-code' : 'off'}
       inputMode="numeric" pattern="[0-9]" placeholder="–" required disabled={disabled} value={digit}
       onFocus={event => event.currentTarget.select()} onChange={event => enter(index, event.target.value)}
       onPaste={event => paste(index, event)} onKeyDown={event => navigate(index, event)} />)}

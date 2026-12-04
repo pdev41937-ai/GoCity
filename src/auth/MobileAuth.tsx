@@ -134,10 +134,11 @@ export function MobileForm({
             onChange={event => setPhone(nationalNumber(event.target.value))} />
         </span>
       </label>}
-      {inlineOtp && <div className="mobile-otp-panel">
-        <p className="mobile-otp-title">{t('Enter the 6-digit verification code')}</p>
-        <p className="mobile-masked-phone" dir="ltr">+91 •••••• {phone.slice(-4)}</p>
-        <OtpInput key={challenge?.id} value={digits} disabled={busy} onChange={setDigits} />
+      {route && screen !== 'profile' && <div className="mobile-otp-panel">
+        <p className="mobile-otp-title">{t(inlineOtp ? 'Enter the 6-digit verification code' : 'Verification code')}</p>
+        {inlineOtp && <p className="mobile-masked-phone" dir="ltr">+91 •••••• {phone.slice(-4)}</p>}
+        <OtpInput key={inlineOtp ? challenge?.id : 'pending'} value={inlineOtp ? digits : emptyCode()}
+          disabled={!inlineOtp || busy || !available} onChange={setDigits} />
       </div>}
       {screen === 'otp' && !route && <label>
         {t('Verification code')}
