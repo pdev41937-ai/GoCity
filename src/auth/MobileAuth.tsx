@@ -50,6 +50,7 @@ export function MobileForm({
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const screen = route?.screen ?? (challenge ? 'otp' : 'phone');
+  const inlineOtp = Boolean(route && screen === 'otp');
   const seconds = useResendCountdown(screen === 'otp' ? challenge?.resendAt : undefined);
 
   async function sendCode() {
@@ -79,8 +80,9 @@ export function MobileForm({
   function changePhone() {
     setError('');
     setOtp('');
-    if (route) route.open('phone');
-    else setChallenge(undefined);
+    setChallenge(undefined);
+    setRegistrationToken(undefined);
+    route?.open('phone');
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -119,25 +121,30 @@ export function MobileForm({
     : screen === 'otp' ? (route ? 'Verify & Continue' : 'Verify and Continue') : 'Create account';
 
   return <>
-    {route && <MobileHeading key={`heading-${screen}`} screen={screen} role={role} phone={phone} />}
+    {route && <MobileHeading screen={screen === 'profile' ? 'profile' : 'phone'} role={role} />}
     {!route && screen === 'otp' && <p>{t('Enter the 6-digit code for +91 {phone}.', { phone })}</p>}
     <form key={`form-${screen}`} className="stack" onSubmit={submit} aria-busy={busy}>
-      {screen === 'phone' && <label>{t(route ? 'Phone Number' : 'Mobile number')}
+      {(screen === 'phone' || inlineOtp) && <label>{t(route ? 'Phone Number' : 'Mobile number')}
         <span className="input-group"><span className="mobile-country" aria-label={t('India country code')}>
           {route && <span className="mobile-flag" aria-hidden="true" />}+91
         </span>
           <input type="tel" inputMode="numeric" autoComplete="tel-national" required pattern="[6-9][0-9]{9}"
-            title={t('Enter a 10-digit Indian mobile number.')} value={phone} disabled={busy}
+            title={t('Enter a 10-digit Indian mobile number.')} value={phone} disabled={busy || inlineOtp}
             placeholder={route ? t('Enter your phone number') : undefined}
             onChange={event => setPhone(nationalNumber(event.target.value))} />
         </span>
       </label>}
-      {screen === 'otp' && (route ? <OtpInput key={challenge?.resendAt} value={digits} disabled={busy} onChange={setDigits} /> : <label>
+      {inlineOtp && <div className="mobile-otp-panel">
+        <p className="mobile-otp-title">{t('Enter the 6-digit verification code')}</p>
+        <p className="mobile-masked-phone" dir="ltr">+91 •••••• {phone.slice(-4)}</p>
+        <OtpInput key={challenge?.id} value={digits} disabled={busy} onChange={setDigits} />
+      </div>}
+      {screen === 'otp' && !route && <label>
         {t('Verification code')}
         <input autoFocus inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}"
           value={otp} disabled={busy}
           onChange={event => setOtp(event.target.value.replace(/[^0-9]/g, '').slice(0, 6))} />
-      </label>)}
+      </label>}
       {screen === 'profile' && <>
         <label>{t('Full name')}<input autoFocus autoComplete="name" required minLength={2} maxLength={100}
           value={name} disabled={busy} onChange={event => setName(event.target.value)} /></label>
@@ -166,9 +173,9 @@ export function MobileForm({
   </>;
 }
 
-function MobileHeading({ screen, role, phone }: { screen: Screen; role: Role; phone: string }) {
+function MobileHeading({ screen, role }: { screen: 'phone' | 'profile'; role: Role }) {
   const t = useLocale();
-  const Icon = screen === 'otp' ? Smartphone : role === 'driver' ? Bike : UserRound;
+  const Icon = screen === 'profile' ? Smartphone : role === 'driver' ? Bike : UserRound;
   const roleName = t(role === 'driver' ? 'Rider' : 'User');
   const [beforeRole, afterRole] = t('Login as {role}').split('{role}');
 
@@ -177,16 +184,19 @@ function MobileHeading({ screen, role, phone }: { screen: Screen; role: Role; ph
       <Icon className={Icon === UserRound ? 'mobile-user-icon' : undefined} /><Check />
     </span>
     <h1 id="mobile-auth-title">{screen === 'phone' ? <>{beforeRole}<span>{roleName}</span>{afterRole}</>
-      : t(screen === 'otp' ? 'Verify your mobile number' : 'Create your account')}</h1>
+      : t('Create your account')}</h1>
     <p>{t(screen === 'phone' ? 'Enter your phone number to continue'
-      : screen === 'otp' ? 'Enter the 6-digit verification code' : 'Your mobile code was verified. Enter your name to continue.')}</p>
-    {screen === 'otp' && <p className="mobile-masked-phone" dir="ltr">+91 •••••• {phone.slice(-4)}</p>}
+      : 'Your mobile code was verified. Enter your name to continue.')}</p>
   </header>;
 }
 
-type ScreenProps = Omit<FormProps, 'flow' | 'route'> & { basePath: string; onBack: () => void };
+type ScreenProps = Omit<FormProps, 'flow' | 'route'> & {
+  basePath: string;
+  onBack: () => void;
+  alternativeSignIn?: ReactNode;
+};
 
-export function MobileAuth({ basePath, onBack, ...props }: ScreenProps) {
+export function MobileAuth({ basePath, onBack, alternativeSignIn, ...props }: ScreenProps) {
   const t = useLocale();
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -205,6 +215,7 @@ export function MobileAuth({ basePath, onBack, ...props }: ScreenProps) {
       <img className="role-header-logo" src={paperPlaneLogo} alt="GoCity Cruiser" width={339} height={255} />
       <section className="mobile-auth-panel" aria-labelledby="mobile-auth-title">
         <MobileForm {...props} flow="sign-in" route={{ screen, basePath, open }} />
+        {screen === 'phone' && alternativeSignIn && <div className="auth-help">{alternativeSignIn}</div>}
       </section>
     </div>
     <CityScene vehicle={props.role === 'driver' ? 'rider' : 'car'} />

@@ -327,7 +327,11 @@ def test_demo_rejects_nonlocal_and_hosted_use(demo, monkeypatch):
     client, _ = demo
     proof = {**request_code(client, number()), "otp": "123456"}
     with TestClient(app, client=("192.0.2.1", 1)) as remote:
+        assert remote.get("/api/auth/options").json()["mobile_sms_available"] is False
         assert remote.post(BASE + "/verify", json=proof).status_code == 503
+    monkeypatch.setenv("DEMO_OTP", CODE)
+    assert client.get("/api/auth/options").json()["mobile_sms_available"] is False
+    monkeypatch.setenv("DEMO_OTP", "123456")
     monkeypatch.setenv("RENDER", "true")
     assert client.post(BASE + "/verify", json=proof).status_code == 503
     monkeypatch.delenv("RENDER")

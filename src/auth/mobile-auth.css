@@ -103,7 +103,6 @@
 }
 .mobile-auth-heading h1 span { color: #0872da; }
 .mobile-auth-heading p { margin-top: 7px; color: var(--sub); font-size: clamp(.9rem, 3.8vw, 1.05rem); }
-.mobile-auth-heading .mobile-masked-phone { color: var(--ink); font-weight: 650; }
 
 .mobile-auth-panel .stack { margin-top: clamp(17px, 5vw, 24px); gap: 16px; }
 .mobile-auth-panel .stack label:not(.checkbox):not(.language) { font-size: clamp(.9rem, 3.8vw, 1rem); font-weight: 650; }
@@ -128,13 +127,26 @@
 }
 .mobile-flag::before { width: 6px; height: 6px; border: 1px solid #174c9e; border-radius: 50%; content: ''; }
 
+.mobile-otp-panel {
+  padding: clamp(12px, 3vw, 19px);
+  border: 1px solid #d9e7f8;
+  border-radius: 16px;
+  background: #f3f8ff;
+  text-align: center;
+}
+
+.mobile-otp-title { color: var(--ink); font-weight: 650; }
+.mobile-masked-phone { margin: 4px 0 14px; color: var(--sub); font-weight: 600; }
 .mobile-auth-panel .otp-row { gap: clamp(4px, 2vw, 10px); }
 .mobile-auth-panel .otp-row input:not([type=checkbox]) {
   min-height: clamp(43px, 12vw, 55px);
+  border-radius: 8px;
+  background: white;
   color: var(--ink);
   font-size: 1.35rem;
   font-weight: 650;
 }
+.mobile-auth-panel .otp-row input::placeholder { color: var(--sub); opacity: 1; }
 
 .mobile-auth-panel .btn.primary {
   position: relative;
@@ -145,9 +157,21 @@
   box-shadow: inset 0 -2px #0557aa60;
   font-size: clamp(1rem, 4.3vw, 1.18rem);
   font-weight: 750;
+  transition: translate .16s ease, box-shadow .16s ease;
 }
-.mobile-auth-panel .btn.primary:not(:disabled):hover { background: linear-gradient(150deg, #096fc6, #0755af); }
-.mobile-auth-panel .btn.primary svg { position: absolute; right: 13px; width: 19px; height: 19px; }
+.mobile-auth-panel .btn.primary svg { position: absolute; right: 13px; width: 19px; height: 19px; transition: translate .16s ease; }
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .mobile-auth-panel .btn.primary:not(:disabled):hover {
+    translate: 0 -3px;
+    box-shadow: 0 8px 18px #0765c44d;
+  }
+  .mobile-auth-panel .btn.primary:not(:disabled):hover svg { translate: 3px 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-auth-panel .btn.primary:not(:disabled):active { translate: 0 1px; }
+}
 .mobile-auth-panel .auth-help { gap: 4px 16px; }
 .mobile-auth-panel .auth-help button { min-height: 39px; }
 
@@ -188,4 +212,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .mobile-auth-heading, .mobile-auth-panel form { animation: none; }
+  .mobile-auth-panel .btn.primary, .mobile-auth-panel .btn.primary svg {
+    transition: none;
+  }
 }

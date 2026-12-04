@@ -101,10 +101,10 @@ def health(db: Session = Depends(get_db)):
 
 
 @app.get("/api/auth/options")
-def auth_options():
+def auth_options(request: Request):
     mode = auth_mode()
     try:
-        mobile_provider()
+        mobile_provider(request=request)
         mobile_available = True
     except HTTPException:
         mobile_available = False

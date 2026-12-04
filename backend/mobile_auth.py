@@ -25,6 +25,7 @@ AuthMode = Literal["legacy", "pilot", "sms"]
 MobileNumber = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[6-9][0-9]{9}$")]
 MAX_ATTEMPTS = 5
 DEMO_SID_PREFIX = "MO"
+DEMO_OTP_CODE = "123456"
 
 
 def auth_mode() -> AuthMode:
@@ -35,11 +36,10 @@ def auth_mode() -> AuthMode:
 
 
 def demo_otp() -> str:
-    code = os.getenv("DEMO_OTP", "")
     if (os.getenv("APP_ENV") == "development" and os.getenv("OTP_PROVIDER") == "mock"
         and os.getenv("RENDER", "").lower() != "true" and auth_mode() == "sms"
-        and re.fullmatch(r"[0-9]{6}", code)):
-        return code
+        and os.getenv("DEMO_OTP") == DEMO_OTP_CODE):
+        return DEMO_OTP_CODE
     raise HTTPException(status_code=503, detail="Demo OTP is unavailable in this environment.")
 
 

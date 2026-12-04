@@ -336,6 +336,8 @@ function SignInRoute({ pathname, role, language, navigate, signIn, signInMobile,
         <ErrorText error={auth.error} />
         <button type="button" className="text-btn" onClick={() => auth.refetch()}>{t('Retry')}</button>
       </> : undefined}
+      alternativeSignIn={!auth.data?.mobile_sms_available && auth.data?.email_otp
+        ? <Link className="text-btn" to="/otp">{t('Use email instead')}</Link> : undefined}
       onBack={back} onSession={completeRoleSignIn} />;
   }
   if (auth.isPending) return <div className="session-loading" role="status"><Logo />{t('Loading sign-in options')}</div>;
