@@ -1,6 +1,6 @@
-﻿import { useRef, useState } from 'react';
-import { ChevronRight, Moped, UserRound } from 'lucide-react';
-import { Link } from 'react-router-dom';
+﻿import { useRef, useState, type MouseEvent } from 'react';
+import { ArrowRight } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
 import { Language, Logo } from '../Auth';
 import { useLocale } from '../locale';
 import type { Language as LanguageCode, Role } from '../auth/mobile';
@@ -10,42 +10,77 @@ import './role-selection.css';
 const artPath = '/assets/role-selection';
 const cards = {
   user: {
-    label: { en: 'User', hi: 'यूज़र', gu: 'યુઝર' },
+    title: 'Continue as User',
     description: 'Book rides, send parcels and track everything.',
-    image: 'user-card',
-    icon: UserRound,
   },
   driver: {
-    label: { en: 'Rider', hi: 'राइडर', gu: 'રાઇડર' },
+    title: 'Continue as Rider',
     description: 'Accept ride and delivery requests, earn on the go.',
-    image: 'rider-card',
-    icon: Moped,
   },
 } as const;
 
-function RoleSelectionCard({ role, language }: { role: Role; language: LanguageCode }) {
+function RoleCardArtwork({ role }: { role: Role }) {
+  return <div className="role-card-art" aria-hidden="true">
+    {role === 'user' ? <>
+      <img className="role-art-phone" src={`${artPath}/map-phone.webp`} width={319} height={460} alt="" />
+      <img className="role-art-car" src={`${artPath}/white-car.webp`} width={500} height={281} alt="" />
+      <img className="role-art-parcel" src={`${artPath}/parcel-box.webp`} width={280} height={248} alt="" />
+    </> : <>
+      <span className="role-art-motion" />
+      <img className="role-art-rider" src={`${artPath}/delivery-rider.webp`} width={434} height={500} alt="" />
+    </>}
+  </div>;
+}
+
+function RoleSelectionCard({ role }: { role: Role }) {
   const t = useLocale();
-  const { label, description, image, icon: Icon } = cards[role];
-  return <Link className={`role-card role-card--${role}`} to={roleLoginPath[role]}
-    aria-label={t(role === 'user' ? 'Continue as User' : 'Continue as Rider')}
+  const navigate = useNavigate();
+  const { title, description } = cards[role];
+  const destination = roleLoginPath[role];
+
+  function transitionToRole(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
+        !document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const page = event.currentTarget.closest('.role-page');
+    const container = page?.parentElement;
+    if (!page || !container) return;
+
+    event.preventDefault();
+    document.startViewTransition(() => new Promise<void>(resolve => {
+      // The router may commit asynchronously, so wait for the landing page to leave the DOM.
+      const observer = new MutationObserver(() => {
+        if (!page.isConnected) finish();
+      });
+      const timeout = window.setTimeout(finish, 350);
+      function finish() {
+        observer.disconnect();
+        window.clearTimeout(timeout);
+        resolve();
+      }
+      observer.observe(container, { childList: true });
+      navigate(destination);
+    }));
+  }
+
+  return <Link className={`role-card role-card--${role}`} to={destination} onClick={transitionToRole}
+    aria-labelledby={`role-title-${role}`}
     aria-describedby={`role-description-${role}`}>
     <div className="role-card-copy">
-      <span className="role-card-icon"><Icon aria-hidden="true" /></span>
-      <h2>{t('Continue as')} <strong>{label[language] ?? label.en}</strong></h2>
+      <h2 id={`role-title-${role}`}>{t(title)}</h2>
       <p id={`role-description-${role}`}>{t(description)}</p>
     </div>
-    <span className="role-card-arrow"><ChevronRight aria-hidden="true" /></span>
-    <img className="role-card-art" src={`${artPath}/${image}.webp`} alt="" />
+    <span className="role-card-arrow" aria-hidden="true"><ArrowRight /></span>
+    <RoleCardArtwork role={role} />
   </Link>;
 }
 
 function AnimatedCityScene() {
   return <div className="role-scene" aria-hidden="true">
-    <div className="role-scene-road">
-      <img className="role-scene-background" src={`${artPath}/city.webp`} alt="" />
-      <img className="role-scene-vehicle role-scene-car" src={`${artPath}/road-car.webp`} alt="" />
-      <img className="role-scene-vehicle role-scene-rider" src={`${artPath}/road-rider.webp`} alt="" />
-    </div>
+    <img className="role-scene-skyline" src={`${artPath}/city-skyline.webp`} alt="" />
+    <img className="role-scene-road" src={`${artPath}/city-road.webp`} alt="" />
+    <img className="role-scene-vehicle role-scene-car" src={`${artPath}/road-car.webp`} alt="" />
+    <img className="role-scene-vehicle role-scene-rider" src={`${artPath}/road-rider.webp`} alt="" />
   </div>;
 }
 
@@ -78,8 +113,8 @@ export function RoleSelectionPage({ language, setLanguage }: PageProps) {
         <p>{t('Choose your role to continue')}</p>
       </header>
       <nav className="role-cards" aria-label={t('Account type')}>
-        <RoleSelectionCard role="user" language={language} />
-        <RoleSelectionCard role="driver" language={language} />
+        <RoleSelectionCard role="user" />
+        <RoleSelectionCard role="driver" />
       </nav>
     </div>
     <AnimatedCityScene />
