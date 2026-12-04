@@ -4,6 +4,7 @@ import os
 import secrets
 import subprocess
 import sys
+from types import SimpleNamespace
 from urllib.parse import parse_qs
 from uuid import uuid4
 
@@ -12,9 +13,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 
-from backend import mobile_auth, otp
+from backend import dev_demo, mobile_auth, otp
 from backend.database import SessionLocal, engine
 from backend.main import app
 from backend.models import DriverProfile, MobileChallenge, User
@@ -381,6 +383,35 @@ def test_demo_refuses_non_demo_accounts(demo):
     assert "access_token" not in response.json()
 
 
+def test_demo_launcher_uses_only_the_dedicated_database_and_local_proxy(monkeypatch, tmp_path):
+    monkeypatch.setattr(dev_demo, "ROOT", tmp_path)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://production.example/production")
+    monkeypatch.setenv("VITE_API_URL", "https://production.example")
+    monkeypatch.setenv("PGHOSTADDR", "192.0.2.1")
+    monkeypatch.setenv("GOCITY_DEMO_DATABASE_URL", "postgresql://production.example/gocity_demo")
+    with pytest.raises(SystemExit, match="localhost PostgreSQL database gocity_demo"):
+        dev_demo.demo_environment()
+
+    monkeypatch.delenv("GOCITY_DEMO_DATABASE_URL")
+    (tmp_path / ".env.demo.local").write_text("GOCITY_DEMO_DATABASE_URL=postgresql://local@127.0.0.1:55437/gocity_demo\n")
+    env = dev_demo.demo_environment()
+    assert env["DATABASE_URL"] == "postgresql+psycopg://local@127.0.0.1:55437/gocity_demo"
+    assert env["GOCITY_LOCAL_API_ORIGIN"] == "http://127.0.0.1:8000" and env["VITE_API_URL"] == ""
+    assert (env["APP_ENV"], env["GOCITY_AUTH_MODE"], env["OTP_PROVIDER"], env["DEMO_OTP"]) == ("development", "sms", "mock", "123456")
+    assert "PGHOSTADDR" not in env
+
+
+def test_demo_api_reports_a_misconfigured_database(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("GOCITY_AUTH_MODE", "sms")
+    monkeypatch.setenv("OTP_PROVIDER", "mock")
+    monkeypatch.setenv("DEMO_OTP", "123456")
+    monkeypatch.setattr(mobile_auth, "engine", SimpleNamespace(url=make_url("sqlite://")))
+    options = TestClient(app).get("/api/auth/options").json()
+    assert options["mobile_auth"] == "sms" and not options["mobile_demo"] and not options["mobile_sms_available"]
+    assert options["mobile_sms_error"] == "Demo OTP requires the localhost PostgreSQL database gocity_demo."
+
+
 def test_demo_rejects_nonlocal_and_hosted_use(demo, monkeypatch):
     client, _ = demo
     proof = {**request_code(client, number()), "otp": "123456"}
@@ -394,6 +425,9 @@ def test_demo_rejects_nonlocal_and_hosted_use(demo, monkeypatch):
     monkeypatch.setenv("RENDER", "true")
     assert client.post(BASE + "/verify", json=proof).status_code == 503
     monkeypatch.delenv("RENDER")
+    monkeypatch.setenv("VERCEL", "1")
+    assert client.post(BASE + "/verify", json=proof).status_code == 503
+    monkeypatch.delenv("VERCEL")
     monkeypatch.setenv("APP_ENV", "production")
     assert client.post(BASE + "/verify", json=proof).status_code == 503
     production = subprocess.run([sys.executable, "-c", "import backend.main"], capture_output=True, text=True,

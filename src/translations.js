@@ -356,6 +356,7 @@ Countries|देश|દેશો
 No countries found|कोई देश नहीं मिला|કોઈ દેશ મળ્યો નથી
 Enter a valid mobile number for the selected country.|चुने हुए देश का मान्य मोबाइल नंबर दर्ज करें।|પસંદ કરેલા દેશનો માન્ય મોબાઇલ નંબર દાખલ કરો.
 Mobile sign-in is disabled on this server.|इस सर्वर पर मोबाइल साइन-इन बंद है।|આ સર્વર પર મોબાઇલ સાઇન-ઇન બંધ છે.
+Demo OTP requires the localhost PostgreSQL database gocity_demo.|डेमो OTP के लिए लोकल PostgreSQL डेटाबेस gocity_demo चाहिए।|ડેમો OTP માટે લોકલ PostgreSQL ડેટાબેઝ gocity_demo જરૂરી છે.
 SMS verification is unavailable for this country or number.|इस देश या नंबर के लिए SMS सत्यापन उपलब्ध नहीं है।|આ દેશ અથવા નંબર માટે SMS ચકાસણી ઉપલબ્ધ નથી.
 This number is registered for a different account type.|यह नंबर किसी अन्य प्रकार के खाते के लिए पंजीकृत है।|આ નંબર બીજા પ્રકારના ખાતા માટે નોંધાયેલ છે.
 OTP expired. Request another OTP.|OTP की समय सीमा समाप्त हो गई। नया OTP माँगें।|OTP ની સમય મર્યાદા પૂરી થઈ ગઈ છે. નવો OTP માગો.

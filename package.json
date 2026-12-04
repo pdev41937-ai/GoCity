@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --configLoader native",
+    "dev:demo": "python -m backend.dev_demo",
     "build": "vite build --configLoader native && node scripts/prepare-sites-build.mjs",
     "build:vercel": "node scripts/check-vercel-api.mjs && npm run build",
     "preview": "vite preview --configLoader native",

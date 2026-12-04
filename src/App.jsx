@@ -336,12 +336,16 @@ function SignInRoute({ pathname, role, language, navigate, signIn, signInMobile,
   const admin = pathname === '/admin/login';
   const mode = { '/login': 'login', '/register': 'register', '/otp': 'otp', '/forgot': 'forgot', '/admin/login': 'login' }[pathname];
   if (!selectedRole && !mode && pathname !== '/mobile-login') return <Navigate to="/" replace />;
-  const availabilityStatus = auth.isPending ? <p role="status">{t('Loading sign-in options')}</p> : auth.isError ? <>
-    <ErrorText error={auth.error} />
-    <button type="button" className="text-btn" onClick={() => auth.refetch()}>{t('Retry')}</button>
-  </> : auth.data?.mobile_sms_error ? <p className="error" role="alert">{t(auth.data.mobile_sms_error)}</p> : undefined;
+  const mobileAvailable = auth.data?.mobile_sms_available === true;
+  const availabilityStatus = auth.isFetching && !mobileAvailable ? <p role="status">{t('Loading sign-in options')}</p>
+    : !mobileAvailable ? <>
+      {auth.isError ? <ErrorText error={auth.error} /> : <p className="error" role="alert">
+        {t(auth.data?.mobile_sms_error ?? 'SMS sign-in is currently unavailable. Contact GoCity support.')}
+      </p>}
+      <button type="button" className="text-btn" onClick={() => auth.refetch()}>{t('Retry')}</button>
+    </> : undefined;
   if (selectedRole) {
-    return <MobileAuth basePath={pathname} role={selectedRole} lockRole language={language} available={!!auth.data?.mobile_sms_available}
+    return <MobileAuth basePath={pathname} role={selectedRole} lockRole language={language} available={mobileAvailable}
       demo={auth.data?.mobile_demo} availabilityStatus={availabilityStatus}
       onBack={back} onSession={completeRoleSignIn} />;
   }
@@ -354,7 +358,7 @@ function SignInRoute({ pathname, role, language, navigate, signIn, signInMobile,
   if (authMode === 'sms' && pathname !== '/login') return <Navigate to="/login" replace />;
   if (pathname === '/mobile-login' && authMode !== 'pilot') return <Navigate to="/login" replace />;
   if (authMode === 'sms' || pathname === '/mobile-login') {
-    return <MobileAuth basePath={pathname} role={role} language={language} available={!!auth.data.mobile_sms_available}
+    return <MobileAuth basePath={pathname} role={role} language={language} available={mobileAvailable}
       demo={auth.data.mobile_demo} availabilityStatus={availabilityStatus}
       onBack={authMode === 'pilot' ? () => navigate('/login') : back} onSession={completeRoleSignIn} />;
   }

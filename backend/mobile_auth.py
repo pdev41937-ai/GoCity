@@ -12,11 +12,11 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy import or_, select, update
-from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.database import engine, get_db
+from backend.demo_config import DEMO_OTP_CODE, LOCAL_HOSTS, is_demo_database, is_hosted_environment
 from backend.dispatch import utc_now
 from backend.models import MobileChallenge, User
 from backend.otp import SMS_RESEND_SECONDS, TwilioConfig, limit, reserve_sms, send_sms, twilio
@@ -28,8 +28,6 @@ MobileNumber = Annotated[str, StringConstraints(strip_whitespace=True, max_lengt
 MobileRole = Literal["user", "driver"]
 MAX_ATTEMPTS = 5
 DEMO_SID_PREFIX = "MO"
-DEMO_OTP_CODE = "123456"
-LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 def auth_mode() -> AuthMode:
@@ -41,15 +39,10 @@ def auth_mode() -> AuthMode:
 
 def demo_otp() -> str:
     if (os.getenv("APP_ENV") == "development" and os.getenv("OTP_PROVIDER") == "mock"
-        and os.getenv("RENDER", "").lower() != "true" and auth_mode() == "sms"
+        and not is_hosted_environment() and auth_mode() == "sms"
         and os.getenv("DEMO_OTP") == DEMO_OTP_CODE):
         return DEMO_OTP_CODE
     raise HTTPException(status_code=503, detail="Demo OTP is unavailable in this environment.")
-
-
-def is_demo_database(url: URL) -> bool:
-    return (url.get_backend_name() == "postgresql" and url.host in LOCAL_HOSTS
-            and url.database == "gocity_demo" and not url.query)
 
 
 def mobile_provider(db: Session | None = None, request: Request | None = None) -> TwilioConfig | None:
@@ -67,6 +60,9 @@ def mobile_provider(db: Session | None = None, request: Request | None = None) -
             if not is_local:
                 raise HTTPException(status_code=503, detail="Demo OTP is available only on localhost.")
         return None
+    if (os.getenv("APP_ENV") == "development" and os.getenv("OTP_PROVIDER") == "mock"
+        and os.getenv("DEMO_OTP")):
+        raise HTTPException(status_code=503, detail="Demo OTP requires the localhost PostgreSQL database gocity_demo.")
     account = os.getenv("TWILIO_ACCOUNT_SID", "")
     token = os.getenv("TWILIO_AUTH_TOKEN", "")
     service = os.getenv("TWILIO_VERIFY_LOGIN_SID", "")

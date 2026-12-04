@@ -66,18 +66,15 @@ Run `npm run typecheck`, `npm run build`, and `python -m pytest -q backend`. For
 
 ### Local mobile OTP demo
 
-Create an empty local PostgreSQL database named `gocity_demo` with a local account. Use a dedicated database and test numbers for the demo. In the API terminal, set the following variables with your local PostgreSQL connection details.
+Start local PostgreSQL and create a dedicated database named `gocity_demo`. In `.env.demo.local`, set `GOCITY_DEMO_DATABASE_URL` to its connection URL, such as `postgresql+psycopg://local_user:local_password@127.0.0.1:5432/gocity_demo`. The launcher also accepts the setting as a process environment variable. Use the project's `.venv` with `backend/requirements.txt` installed.
 
 ```powershell
-$env:DATABASE_URL = 'postgresql+psycopg://local_user:local_password@127.0.0.1:5432/gocity_demo'
-$env:APP_ENV = 'development'
-$env:GOCITY_AUTH_MODE = 'sms'
-$env:OTP_PROVIDER = 'mock'
-$env:DEMO_OTP = '123456'
-npm.cmd run dev:api
+npm.cmd run dev:demo
 ```
 
-Run `npm.cmd run dev` in another terminal and open the local app. Demo challenges expire after five minutes. Resends require a 60-second wait. The demo can sign in only accounts created in demo mode and leaves their mobile ownership unverified. Use fresh test numbers for a database created before this revision. The mock provider requires loopback requests, a local frontend origin, and the local `gocity_demo` database. The hosted API uses Twilio Verify for passwordless SMS.
+Open `http://127.0.0.1:5173`, choose a role, and enter a test number. The launcher applies migrations, starts both local servers, and verifies that the API advertises Demo Mode. It sets `APP_ENV=development`, `GOCITY_AUTH_MODE=sms`, `OTP_PROVIDER=mock`, and `DEMO_OTP=123456`. The frontend uses the local Vite API proxy even if a deployed `VITE_API_URL` is present in another local environment file.
+
+Demo challenges expire after five minutes. Resends require a 60-second wait. The demo can sign in only accounts created in demo mode and leaves their mobile ownership unverified. The mock provider requires loopback requests, a local frontend origin, and the local `gocity_demo` database. The hosted API uses Twilio Verify for passwordless SMS.
 
 <details>
 <summary>Imagegen prompts for the local assets</summary>
