@@ -29,7 +29,12 @@ export function AuthLayout({ onBack, children }) {
 }
 
 export function useAuthOptions({ enabled = true } = {}) {
-  return useQuery({ queryKey: ['auth-options'], queryFn: getAuthOptions, retry: false, enabled });
+  return useQuery({
+    queryKey: ['auth-options'],
+    queryFn: getAuthOptions,
+    retry: (failureCount, error) => failureCount < 2 && (error instanceof TypeError || error?.status >= 500),
+    enabled,
+  });
 }
 
 export function useResendCountdown(resendAt) {

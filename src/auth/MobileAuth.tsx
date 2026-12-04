@@ -1,5 +1,5 @@
 ﻿import { useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, Bike, Check, ShieldCheck, Smartphone, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bike, Check, ShieldCheck, UserRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useResendCountdown } from '../Auth';
@@ -13,7 +13,7 @@ import {
 } from './mobile';
 import './mobile-auth.css';
 
-type Screen = 'phone' | 'otp' | 'profile';
+type Screen = 'phone' | 'otp';
 type MobileRoute = { screen: Screen; basePath: string; open: (screen: Screen) => void };
 type FormProps = {
   flow: MobileFlow;
@@ -54,6 +54,7 @@ export function MobileForm({
   const seconds = useResendCountdown(screen === 'otp' ? challenge?.resendAt : undefined);
 
   async function sendCode() {
+    if (!available) return;
     const next = await requestCode(flow, phone);
     setOtp('');
     setDigits(emptyCode());
@@ -63,7 +64,7 @@ export function MobileForm({
   }
 
   async function run(action: () => Promise<void>) {
-    if (pending.current || !available) return;
+    if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setError('');
@@ -89,18 +90,16 @@ export function MobileForm({
     event.preventDefault();
     void run(async () => {
       if (screen === 'phone') return sendCode();
-      if (screen === 'profile' && registrationToken) {
-        await onSession(await register(registrationToken, name, lockRole ? role : accountRole, language));
-        return;
-      }
       if (!challenge) return;
       if (route) {
-        const result = await verifySignIn(challenge.id, digits.join(''));
-        if ('access_token' in result) await onSession(result);
-        else {
-          setRegistrationToken(result.registration_token);
-          route.open('profile');
+        let token = registrationToken;
+        if (!token) {
+          const result = await verifySignIn(challenge.id, digits.join(''));
+          if ('access_token' in result) return onSession(result);
+          token = result.registration_token;
+          setRegistrationToken(token);
         }
+        await onSession(await register(token, name.trim(), lockRole ? role : accountRole, language));
       } else {
         const result = await verifyEnrollment(challenge.id, otp);
         if ('access_token' in result) await onSession(result);
@@ -113,17 +112,21 @@ export function MobileForm({
   }
 
   if (verified) return <p className="notice" role="status">{t('Mobile number verified.')}</p>;
-  if (route && ((screen === 'otp' && !challenge) || (screen === 'profile' && !registrationToken))) {
+  if (route && screen === 'otp' && !challenge) {
     return <Navigate to={route.basePath} replace />;
   }
 
   const action = screen === 'phone' ? (route ? 'Send OTP' : 'Continue with OTP')
-    : screen === 'otp' ? (route ? 'Verify & Continue' : 'Verify and Continue') : 'Create account';
+    : route ? 'Next' : 'Verify and Continue';
 
   return <>
-    {route && <MobileHeading screen={screen === 'profile' ? 'profile' : 'phone'} role={role} />}
+    {route && <MobileHeading role={role} />}
     {!route && screen === 'otp' && <p>{t('Enter the 6-digit code for +91 {phone}.', { phone })}</p>}
     <form key={`form-${screen}`} className="stack" onSubmit={submit} aria-busy={busy}>
+      {route && <label>{t('Full name')}
+        <input autoComplete="name" required minLength={2} maxLength={100} pattern=".*\S.*\S.*"
+          value={name} disabled={busy} onChange={event => setName(event.target.value)} />
+      </label>}
       {(screen === 'phone' || inlineOtp) && <label>{t(route ? 'Phone Number' : 'Mobile number')}
         <span className="input-group"><span className="mobile-country" aria-label={t('India country code')}>
           {route && <span className="mobile-flag" aria-hidden="true" />}+91
@@ -134,11 +137,11 @@ export function MobileForm({
             onChange={event => setPhone(nationalNumber(event.target.value))} />
         </span>
       </label>}
-      {route && screen !== 'profile' && <div className="mobile-otp-panel">
+      {route && <div className="mobile-otp-panel">
         <p className="mobile-otp-title">{t(inlineOtp ? 'Enter the 6-digit verification code' : 'Verification code')}</p>
         {inlineOtp && <p className="mobile-masked-phone" dir="ltr">+91 •••••• {phone.slice(-4)}</p>}
         <OtpInput key={inlineOtp ? challenge?.id : 'pending'} value={inlineOtp ? digits : emptyCode()}
-          disabled={!inlineOtp || busy || !available} onChange={setDigits} />
+          disabled={!inlineOtp || busy || Boolean(registrationToken)} onChange={setDigits} />
       </div>}
       {screen === 'otp' && !route && <label>
         {t('Verification code')}
@@ -146,20 +149,18 @@ export function MobileForm({
           value={otp} disabled={busy}
           onChange={event => setOtp(event.target.value.replace(/[^0-9]/g, '').slice(0, 6))} />
       </label>}
-      {screen === 'profile' && <>
-        <label>{t('Full name')}<input autoFocus autoComplete="name" required minLength={2} maxLength={100}
-          value={name} disabled={busy} onChange={event => setName(event.target.value)} /></label>
-        {!lockRole && <label>{t('Account type')}<select value={accountRole} disabled={busy}
+      {inlineOtp && !lockRole && <label>{t('Account type')}
+        <select value={accountRole} disabled={busy}
           onChange={event => setAccountRole(event.target.value === 'driver' ? 'driver' : 'user')}>
           <option value="user">{t('Rider')}</option>
           <option value="driver">{t('Driver')}</option>
-        </select></label>}
-      </>}
-      {!available && (availabilityStatus ?? <p className="error" role="alert">
+        </select>
+      </label>}
+      {screen === 'phone' && !available && (availabilityStatus ?? <p className="error" role="alert">
         {t('SMS sign-in is currently unavailable. Contact GoCity support.')}
       </p>)}
-      {available && error && <p className="error" role="alert">{t(error)}</p>}
-      <button className="btn primary wide" disabled={busy || !available}>
+      {error && <p className="error" role="alert">{t(error)}</p>}
+      <button className="btn primary wide" disabled={busy || (screen === 'phone' && !available)}>
         {t(busy ? 'Please wait…' : action)}{route && <ArrowRight aria-hidden="true" />}
       </button>
     </form>
@@ -174,9 +175,9 @@ export function MobileForm({
   </>;
 }
 
-function MobileHeading({ screen, role }: { screen: 'phone' | 'profile'; role: Role }) {
+function MobileHeading({ role }: { role: Role }) {
   const t = useLocale();
-  const Icon = screen === 'profile' ? Smartphone : role === 'driver' ? Bike : UserRound;
+  const Icon = role === 'driver' ? Bike : UserRound;
   const roleName = t(role === 'driver' ? 'Rider' : 'User');
   const [beforeRole, afterRole] = t('Login as {role}').split('{role}');
 
@@ -184,10 +185,8 @@ function MobileHeading({ screen, role }: { screen: 'phone' | 'profile'; role: Ro
     <span className="mobile-auth-badge" aria-hidden="true">
       <Icon className={Icon === UserRound ? 'mobile-user-icon' : undefined} /><Check />
     </span>
-    <h1 id="mobile-auth-title">{screen === 'phone' ? <>{beforeRole}<span>{roleName}</span>{afterRole}</>
-      : t('Create your account')}</h1>
-    <p>{t(screen === 'phone' ? 'Enter your phone number to continue'
-      : 'Your mobile code was verified. Enter your name to continue.')}</p>
+    <h1 id="mobile-auth-title">{beforeRole}<span>{roleName}</span>{afterRole}</h1>
+    <p>{t('Enter your phone number to continue')}</p>
   </header>;
 }
 
@@ -201,12 +200,14 @@ export function MobileAuth({ basePath, onBack, alternativeSignIn, ...props }: Sc
   const t = useLocale();
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const screen = pathname.endsWith('/verify') ? 'otp' : pathname.endsWith('/profile') ? 'profile' : 'phone';
+  const screen = pathname.endsWith('/verify') ? 'otp' : 'phone';
 
   function open(next: Screen) {
-    const suffix = next === 'otp' ? '/verify' : next === 'profile' ? '/profile' : '';
+    const suffix = next === 'otp' ? '/verify' : '';
     navigate(basePath + suffix, { replace: screen !== 'phone' });
   }
+
+  if (pathname === `${basePath}/profile`) return <Navigate to={basePath} replace />;
 
   return <main className="mobile-auth">
     <div className="mobile-auth-content">
