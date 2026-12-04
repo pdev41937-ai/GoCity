@@ -349,6 +349,16 @@ Resend OTP in {seconds}s|{seconds} सेकंड में OTP फिर भ�
 Rider|यात्री|મુસાફર
 Driver|चालक|ડ્રાઇવર
 Verify your mobile number|अपना मोबाइल नंबर सत्यापित करें|તમારો મોબાઇલ નંબર ચકાસો
+Demo Mode|डेमो मोड|ડેમો મોડ
+Country calling code|देश का कॉलिंग कोड|દેશનો કૉલિંગ કોડ
+Search countries|देश खोजें|દેશ શોધો
+Countries|देश|દેશો
+No countries found|कोई देश नहीं मिला|કોઈ દેશ મળ્યો નથી
+Enter a valid mobile number for the selected country.|चुने हुए देश का मान्य मोबाइल नंबर दर्ज करें।|પસંદ કરેલા દેશનો માન્ય મોબાઇલ નંબર દાખલ કરો.
+Mobile sign-in is disabled on this server.|इस सर्वर पर मोबाइल साइन-इन बंद है।|આ સર્વર પર મોબાઇલ સાઇન-ઇન બંધ છે.
+SMS verification is unavailable for this country or number.|इस देश या नंबर के लिए SMS सत्यापन उपलब्ध नहीं है।|આ દેશ અથવા નંબર માટે SMS ચકાસણી ઉપલબ્ધ નથી.
+This number is registered for a different account type.|यह नंबर किसी अन्य प्रकार के खाते के लिए पंजीकृत है।|આ નંબર બીજા પ્રકારના ખાતા માટે નોંધાયેલ છે.
+OTP expired. Request another OTP.|OTP की समय सीमा समाप्त हो गई। नया OTP माँगें।|OTP ની સમય મર્યાદા પૂરી થઈ ગઈ છે. નવો OTP માગો.
 Update verified mobile number|सत्यापित मोबाइल नंबर बदलें|ચકાસેલો મોબાઇલ નંબર બદલો
 Mobile number verified.|मोबाइल नंबर सत्यापित हो गया।|મોબાઇલ નંબર ચકાસાઈ ગયો છે.
 Enter a 10-digit Indian mobile number.|10 अंकों का भारतीय मोबाइल नंबर दर्ज करें।|10 અંકનો ભારતીય મોબાઇલ નંબર દાખલ કરો.

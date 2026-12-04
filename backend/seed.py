@@ -9,10 +9,12 @@ from sqlalchemy import select, text
 if __package__:
     from .database import Base, SessionLocal, engine
     from .models import User
+    from .phone_numbers import phone_identity, stored_phone_key
     from .security import hash_password
 else:
     from database import Base, SessionLocal, engine
     from models import User
+    from phone_numbers import phone_identity, stored_phone_key
     from security import hash_password
 
 
@@ -48,7 +50,7 @@ def seed():
         db.execute(text(fares.read_text(encoding="utf-8-sig")))
         if not args.fares_only:
             for name, phone, role, _ in ACCOUNTS:
-                existing = db.scalar(select(User).where(User.phone == phone))
+                existing = db.scalar(select(User).where(phone_identity(User.phone) == stored_phone_key(phone)))
                 if existing:
                     if args.review_accounts and (existing.role != role or existing.name != name):
                         parser.error("A review phone number is already in use. Use a dedicated review database.")

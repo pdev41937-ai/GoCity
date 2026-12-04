@@ -1,10 +1,13 @@
 from datetime import datetime
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, String, Text, Index, JSON, LargeBinary, UniqueConstraint, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, String, Text, Index, JSON, LargeBinary, UniqueConstraint, false, text
 from sqlalchemy.orm import relationship
+from sqlalchemy.sql.elements import Grouping
 try:
     from .database import Base
+    from .phone_numbers import phone_identity
 except ImportError:
     from database import Base
+    from phone_numbers import phone_identity
 
 
 class User(Base):
@@ -17,10 +20,14 @@ class User(Base):
     role = Column(String(20), nullable=False, default="user")
     language = Column(String(5), default="en")
     is_verified = Column(Boolean, default=False)
+    demo_account = Column(Boolean, nullable=False, server_default=false())
     photo_url = Column(String(500))
     created_at = Column(DateTime, default=datetime.utcnow)
     bookings = relationship("Booking", back_populates="user", foreign_keys="Booking.user_id")
-    __table_args__ = (Index("ix_users_role_phone", "role", "phone"),)
+    __table_args__ = (
+        Index("ix_users_role_phone", "role", "phone"),
+        Index("uq_users_phone_identity", Grouping(phone_identity(phone)), unique=True),
+    )
 
 
 class OTPChallenge(Base):
@@ -46,7 +53,8 @@ class MobileChallenge(Base):
     __tablename__ = "mobile_auth_challenges"
     id = Column(String(36), primary_key=True)
     provider_sid = Column(String(34), nullable=False, unique=True)
-    phone = Column(String(10), nullable=False, index=True)
+    phone = Column(String(16), nullable=False, index=True)
+    requested_role = Column(String(20))
     enrollment_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
     expires_at = Column(DateTime, nullable=False)
     attempts = Column(Integer, nullable=False, default=0)

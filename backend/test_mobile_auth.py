@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from backend import mobile_auth, otp
 from backend.database import SessionLocal, engine
@@ -24,7 +25,7 @@ BASE = "/api/auth/mobile"
 
 
 def number() -> str:
-    return str(6000000000 + uuid4().int % 4000000000)
+    return str(9870000000 + uuid4().int % 10000000)
 
 
 def authorization(session: dict) -> dict[str, str]:
@@ -34,6 +35,7 @@ def authorization(session: dict) -> dict[str, str]:
 @pytest.fixture
 def pilot(monkeypatch):
     monkeypatch.setenv("GOCITY_AUTH_MODE", "pilot")
+    monkeypatch.setenv("OTP_PROVIDER", "twilio")
     monkeypatch.setenv("TWILIO_ACCOUNT_SID", "AC" + "a" * 32)
     monkeypatch.setenv("TWILIO_AUTH_TOKEN", "transport-test-only")
     monkeypatch.setenv("TWILIO_VERIFY_LOGIN_SID", "VA" + "b" * 32)
@@ -51,7 +53,9 @@ def pilot(monkeypatch):
         requests.append(form)
         if request.url.path.endswith("/Verifications"):
             phone = form["To"][0]
-            assert phone.startswith("+91") and form["Channel"] == ["sms"]
+            assert phone.startswith("+") and form["Channel"] == ["sms"]
+            if phone == "+971501234567":
+                return httpx.Response(403, json={"code": 60605})
             sid = next((sid for sid, value in verifications.items() if value == phone), None)
             if not sid:
                 sid = "VE" + uuid4().hex
@@ -75,8 +79,9 @@ def pilot(monkeypatch):
             yield client, clock, requests
 
 
-def request_code(client, phone, path=BASE, headers=None):
-    response = client.post(path + "/request", json={"phone": phone}, headers=headers)
+def request_code(client, phone, path=BASE, headers=None, role=None):
+    payload = {"phone": phone, "role": role} if role else {"phone": phone}
+    response = client.post(path + "/request", json=payload, headers=headers)
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
     assert set(response.json()) == {"challenge_id", "resend_after_seconds"}
@@ -84,11 +89,52 @@ def request_code(client, phone, path=BASE, headers=None):
     return {"challenge_id": response.json()["challenge_id"], "otp": CODE}
 
 
-@pytest.mark.parametrize("invalid", ["5123456789", "912345678", "91234567890", "+919123456789", "९१२३४५६७८९", "9aaaaaaaaa"])
+@pytest.mark.parametrize("invalid", ["5123456789", "912345678", "91234567890", "+44123", "९१२३४५६७८९", "9aaaaaaaaa"])
 def test_indian_number_validation(pilot, invalid):
     client, _, transport = pilot
     assert client.post(BASE + "/request", json={"phone": invalid}).status_code == 422
     assert not transport
+
+
+def test_international_signup_and_role_binding(pilot):
+    client, clock, transport = pilot
+    phone = "+447400123456"
+    proof = request_code(client, "+44 7400 123456", role="user")
+    assert transport[-1]["To"] == [phone]
+    assert client.post(BASE + "/request", json={"phone": phone}).status_code == 429
+    token = client.post(BASE + "/verify", json=proof).json()
+    assert set(token) == {"registration_token"}
+    profile = {**token, "name": "International User", "role": "user"}
+    assert client.post(BASE + "/register", json={**profile, "role": "driver"}).status_code == 400
+    session = client.post(BASE + "/register", json=profile).json()
+    assert session["user"]["phone"] == phone
+    assert client.get("/api/drivers/me", headers=authorization(session)).status_code == 403
+    clock[0] += timedelta(seconds=60)
+    wrong_role = request_code(client, phone, role="driver")
+    assert client.post(BASE + "/verify", json=wrong_role).status_code == 409
+
+
+def test_provider_reports_unsupported_destination(pilot):
+    client, _, transport = pilot
+    response = client.post(BASE + "/request", json={"phone": "+971501234567"})
+    assert response.status_code == 422
+    assert "country or number" in response.json()["detail"]
+    assert transport[-1]["To"] == ["+971501234567"]
+
+
+def test_account_formats_share_one_database_identity(pilot):
+    client, _, _ = pilot
+    phone = number()
+    with SessionLocal.begin() as db:
+        user = User(phone=phone, name="Existing User", role="user", is_verified=True)
+        db.add(user)
+        db.flush()
+        user_id = user.id
+    with pytest.raises(IntegrityError), SessionLocal.begin() as db:
+        db.add(User(phone="+91" + phone, name="Duplicate User", role="user"))
+    proof = request_code(client, "+91" + phone, role="user")
+    login = client.post(BASE + "/verify", json=proof).json()
+    assert login["user"]["id"] == user_id
 
 
 @pytest.mark.parametrize("role", ["user", "driver"])
@@ -110,7 +156,7 @@ def test_signup_then_signin_preserves_identity_and_role(pilot, role):
     assert created.status_code == 201
     session = created.json()
     assert session["user"]["phone_verified"] and session["user"]["language"] == "gu"
-    assert session["user"]["phone"] == phone and session["user"]["name"] == "SMS account"
+    assert session["user"]["phone"] == "+91" + phone and session["user"]["name"] == "SMS account"
     assert client.post(BASE + "/register", json=payload).status_code == 400
     assert client.get("/api/auth/me", headers=authorization(session)).json() == session["user"]
     assert client.get("/api/drivers/me", headers=authorization(session)).status_code == (200 if role == "driver" else 403)
@@ -198,7 +244,7 @@ def test_pilot_mobile_change_revokes_previous_sessions(pilot):
     assert changed.status_code == 200
     new_session = changed.json()
     assert new_session["user"]["id"] == session["user"]["id"]
-    assert new_session["user"]["phone"] == new_phone
+    assert new_session["user"]["phone"] == "+91" + new_phone
     assert client.get("/api/auth/me", headers=headers).status_code == 401
     assert client.get("/api/auth/me", headers=authorization(new_session)).status_code == 200
 
@@ -277,7 +323,7 @@ def demo(monkeypatch):
     clock = [mobile_auth.utc_now()]
     monkeypatch.setattr(mobile_auth, "utc_now", lambda: clock[0])
     monkeypatch.setattr(otp, "utc_now", lambda: clock[0])
-    with TestClient(app, client=("127.0.0.1", 1)) as client:
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 1)) as client:
         yield client, clock
 
 
@@ -286,6 +332,7 @@ def test_demo_registration_signin_and_logout(demo, role):
     client, clock = demo
     phone = number()
     assert client.get("/api/auth/options").json()["mobile_sms_available"] is True
+    assert client.get("/api/auth/options").json()["mobile_demo"] is True
     proof = {**request_code(client, phone), "otp": "123456"}
     assert client.post(BASE + "/verify", json={**proof, "otp": CODE}).status_code == 400
     response = client.post(BASE + "/verify", json=proof)
@@ -323,12 +370,24 @@ def test_demo_resend_expiry_and_attempt_limit(demo):
     assert client.post(BASE + "/verify", json=expiring).status_code == 400
 
 
+def test_demo_refuses_non_demo_accounts(demo):
+    client, _ = demo
+    phone = number()
+    with SessionLocal.begin() as db:
+        db.add(User(phone=phone, name="Imported User", role="user", is_verified=True))
+    proof = {**request_code(client, phone), "otp": "123456"}
+    response = client.post(BASE + "/verify", json=proof)
+    assert response.status_code == 403
+    assert "access_token" not in response.json()
+
+
 def test_demo_rejects_nonlocal_and_hosted_use(demo, monkeypatch):
     client, _ = demo
     proof = {**request_code(client, number()), "otp": "123456"}
     with TestClient(app, client=("192.0.2.1", 1)) as remote:
         assert remote.get("/api/auth/options").json()["mobile_sms_available"] is False
         assert remote.post(BASE + "/verify", json=proof).status_code == 503
+    assert client.post(BASE + "/verify", json=proof, headers={"Origin": "https://public.example"}).status_code == 503
     monkeypatch.setenv("DEMO_OTP", CODE)
     assert client.get("/api/auth/options").json()["mobile_sms_available"] is False
     monkeypatch.setenv("DEMO_OTP", "123456")

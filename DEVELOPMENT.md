@@ -47,12 +47,16 @@ The public role cards open `/login/user` and `/login/rider`, which use the mobil
 
 Configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_VERIFY_LOGIN_SID` on the API host. Use a Verify service configured for six-digit codes and SMS delivery to India. Keep the existing PostgreSQL `DATABASE_URL` and private `JWT_SECRET` in place. Alembic adds `mobile_auth_challenges` without rewriting account or business records.
 
-Keep production on `legacy` while validating delivery in a staging pilot. Verify a real SMS for a new account, an existing Rider, an existing Driver with KYC, and an administrator. Then use production `pilot` while existing users enroll their numbers. A saved number without phone verification grants no access to its legacy account. This read-only query counts accounts that still need enrollment or a valid Indian mobile number.
+For additional countries, enable the intended destinations in the Verify service and test SMS delivery there before rollout. The API reports provider coverage blocks as a destination error. Set `OTP_PROVIDER=twilio` for hosted SMS and start in `pilot` while existing users enroll their mobile numbers.
+
+Revision `20261204_international_phone` widens the challenge phone field and enforces a unique account identity across legacy Indian national numbers and E.164. New mobile registrations and number changes store E.164. The migration keeps existing account rows and stops if two existing rows already represent the same number. Review those accounts before retrying the migration.
+
+Keep production on `legacy` while validating delivery in a staging pilot. Verify a real SMS for a new account, an existing Rider, an existing Driver with KYC, and an administrator. Then use production `pilot` while existing users enroll their numbers. A saved number without phone verification grants no access to its legacy account. This read-only query counts accounts that still need enrollment or have an unexpected phone format.
 
 ```sql
 SELECT role, count(*)
 FROM users
-WHERE is_verified IS DISTINCT FROM TRUE OR phone !~ '^[6-9][0-9]{9}$'
+WHERE is_verified IS DISTINCT FROM TRUE OR phone !~ '^(\+[1-9][0-9]{6,14}|[6-9][0-9]{9})$'
 GROUP BY role;
 ```
 
@@ -73,7 +77,7 @@ $env:DEMO_OTP = '123456'
 npm.cmd run dev:api
 ```
 
-Run `npm.cmd run dev` in another terminal and open the local app. Demo challenges expire after five minutes. Resends require a 60-second wait. Demo registrations leave mobile ownership unverified. The mock provider is restricted to loopback requests and the local `gocity_demo` database. The hosted API uses Twilio Verify for passwordless SMS.
+Run `npm.cmd run dev` in another terminal and open the local app. Demo challenges expire after five minutes. Resends require a 60-second wait. The demo can sign in only accounts created in demo mode and leaves their mobile ownership unverified. Use fresh test numbers for a database created before this revision. The mock provider requires loopback requests, a local frontend origin, and the local `gocity_demo` database. The hosted API uses Twilio Verify for passwordless SMS.
 
 <details>
 <summary>Imagegen prompts for the local assets</summary>

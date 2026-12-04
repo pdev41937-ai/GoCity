@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from backend.dispatch import utc_now
 from backend.models import OTPChallenge, OTPThrottle
+from backend.phone_numbers import stored_phone_key
 from backend.security import SECRET_KEY, verify_otp
 
 TwilioConfig = tuple[str, str, str]
@@ -38,6 +39,10 @@ def twilio(config: TwilioConfig, path: str, data: dict[str, str]) -> dict[str, A
             raise HTTPException(status_code=429, detail="Please wait before requesting another OTP")
         if path == "VerificationCheck" and response.status_code == 404:
             return {}
+        if path == "Verifications" and response.is_error:
+            error = response.json()
+            if isinstance(error, dict) and error.get("code") in (60205, 60600, 60605, 60607, 60610, 60612):
+                raise HTTPException(status_code=422, detail="SMS verification is unavailable for this country or number.")
         response.raise_for_status()
         result = response.json()
         if not isinstance(result, dict):
@@ -48,7 +53,7 @@ def twilio(config: TwilioConfig, path: str, data: dict[str, str]) -> dict[str, A
 
 
 def send_sms(config: TwilioConfig, phone: str) -> str:
-    target = "+91" + phone
+    target = stored_phone_key(phone)
     result = twilio(config, "Verifications", {"To": target, "Channel": "sms"})
     sid = result.get("sid")
     if not isinstance(sid, str) or not sid.startswith("VE") or len(sid) != 34 or (
@@ -61,8 +66,9 @@ def send_sms(config: TwilioConfig, phone: str) -> str:
 def reserve_sms(db: Session, request: Request, phone: str) -> None:
     ip = request.client.host if request.client else "unknown"
     limit(db, "ip:" + ip, 600, 15)
-    limit(db, "phone:" + phone, SMS_RESEND_SECONDS, 1)
-    limit(db, "phone:" + phone, 3600, 5)
+    subject = "phone:" + stored_phone_key(phone)
+    limit(db, subject, SMS_RESEND_SECONDS, 1)
+    limit(db, subject, 3600, 5)
 
 
 def limit(
@@ -113,7 +119,7 @@ def check_challenge(db, phone, purpose, code):
         except HTTPException:
             db.commit()
             raise
-        valid = result.get("status") == "approved" and result.get("sid") == sid and result.get("to") == "+91" + phone
+        valid = result.get("status") == "approved" and result.get("sid") == sid and result.get("to") == stored_phone_key(phone)
     elif not config and not marker.startswith("twilio:"):
         valid = verify_otp(code, marker)
     if not valid:

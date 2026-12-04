@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Banknote, CarFront, Check, ChevronLeft, CircleDot, Clock3, Compass, Crosshair, House, MapPin, Package, Route, ShieldCheck, Wallet } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, encodeFile } from './api';
+import { internationalPhone } from './auth/mobile';
 import { deliveryVehicles, locate, money, rideVehicles, titleCase, vehicleImage } from './brand';
 import { checkout } from './checkout';
 
@@ -237,7 +238,7 @@ export function Tracking({ booking, dark, refresh, emergency }) {
       <div className="tracking-vehicle"><VehicleImage name={booking.option} /><div><strong>{t(booking.option)}</strong><small><Banknote size={15} /> {money(booking.price)} · {t(titleCase(booking.payment))}</small></div></div>
       <FareBreakdown fare={booking.fare_breakdown} />
       {booking.payment === 'online' && <BookingPayment booking={booking} />}
-      {driver && <div className="driver-card">{driver.photo_url && <img className="avatar" src={driver.photo_url} alt="" />}<strong>{driver.name}</strong><span>{driver.rating != null ? `★ ${driver.rating} · ` : ''}{driver.vehicle_number}</span>{driver.phone && <a href={`tel:+91${driver.phone}`}>{t("Call driver")}</a>}</div>}
+      {driver && <div className="driver-card">{driver.photo_url && <img className="avatar" src={driver.photo_url} alt="" />}<strong>{driver.name}</strong><span>{driver.rating != null ? `★ ${driver.rating} · ` : ''}{driver.vehicle_number}</span>{driver.phone && <a href={`tel:${internationalPhone(driver.phone)}`}>{t("Call driver")}</a>}</div>}
       {booking.status === 'scheduled' && <p className="notice">{new Date(booking.scheduled_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>}
       {booking.ride_start_otp && <div className="trip-code"><span>{booking.service === 'delivery' ? 'Package pickup code' : t("Ride start code")}</span><strong>{booking.ride_start_otp}</strong><p>{t("Share this code with your assigned driver when they arrive.")}</p></div>}
       {booking.delivery_otp && <div className="trip-code"><span>{t("Delivery confirmation code")}</span><strong>{booking.delivery_otp}</strong><p>{t("Share this code with the recipient.")}</p></div>}

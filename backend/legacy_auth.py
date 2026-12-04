@@ -16,6 +16,7 @@ from backend.dispatch import utc_now
 from backend.mobile_auth import auth_mode
 from backend.models import OTPChallenge, User
 from backend.otp import check_challenge, limit, provider as otp_provider, reserve_sms, send_sms, validate_phone
+from backend.phone_numbers import phone_identity, stored_phone_key
 from backend.security import hash_otp, hash_password, verify_password
 from backend.sessions import current_user, issue_session, revoke_sessions
 
@@ -187,7 +188,7 @@ def create_challenge(phone, purpose, db, request):
 @router.post("/phone/request")
 def request_phone_change(payload: OTPRequest, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     validate_phone(payload.phone)
-    if db.query(User.id).filter_by(phone=payload.phone).first():
+    if db.query(User.id).filter(phone_identity(User.phone) == stored_phone_key(payload.phone)).first():
         raise HTTPException(status_code=409, detail="This mobile number is already in use")
     return create_challenge(payload.phone, f"phone:{user.id}", db, request)
 
@@ -211,7 +212,7 @@ def verify(payload: OTPVerify, db: Session = Depends(get_db)):
     if payload.purpose != "login":
         raise HTTPException(status_code=400, detail="This login verification is unavailable")
     check_challenge(db, payload.phone, payload.purpose, payload.otp)
-    user = db.query(User).filter_by(phone=payload.phone).first()
+    user = db.query(User).filter(phone_identity(User.phone) == stored_phone_key(payload.phone)).first()
     if not user or (not user.is_verified and (user.email or auth_mode() == "pilot")):
         db.commit()
         return {"detail": "Phone verified", "verified": True}
@@ -236,7 +237,7 @@ def email_register(payload: EmailRegisterRequest, db: Session = Depends(get_db))
 def create_account(db, payload, email=None):
     if payload.role not in {"user", "driver"}:
         raise HTTPException(status_code=400, detail="Invalid account role")
-    if db.query(User).filter(User.phone == payload.phone).first():
+    if db.query(User.id).filter(phone_identity(User.phone) == stored_phone_key(payload.phone)).first():
         raise HTTPException(status_code=409, detail="A user with this phone already exists")
     user = User(name=payload.name, phone=payload.phone, email=email, password_hash=hash_password(payload.password), role=payload.role)
     db.add(user)
@@ -252,7 +253,7 @@ def create_account(db, payload, email=None):
 
 @router.post("/login")
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.phone == payload.phone).first()
+    user = db.query(User).filter(phone_identity(User.phone) == stored_phone_key(payload.phone)).first()
     if not user or not user.password_hash or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid phone or password")
     return {"access_token": issue_session(user, db), "user": {"id": user.id, "name": user.name, "role": user.role}}
@@ -271,7 +272,7 @@ def change_password(payload: PasswordChangeRequest, db: Session = Depends(get_db
 @router.post("/password/reset")
 def reset_password(payload: PasswordResetRequest, db: Session = Depends(get_db)):
     check_challenge(db, payload.phone, "reset", payload.otp)
-    user = db.query(User).filter_by(phone=payload.phone).first()
+    user = db.query(User).filter(phone_identity(User.phone) == stored_phone_key(payload.phone)).first()
     if not user or (not user.is_verified and (user.email or auth_mode() == "pilot")):
         db.commit()
         raise HTTPException(status_code=404, detail="User not found")

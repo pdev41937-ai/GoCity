@@ -66,7 +66,11 @@ def test_email_registration_login_and_password_reset(mail, monkeypatch):
     email = email_address()
     account = details()
     options = client.get("/api/auth/options").json()
-    assert options == {"email_otp": True, "sms_otp": False, "email_registration_required": True}
+    assert options == {
+        "email_otp": True, "sms_otp": False, "email_registration_required": True,
+        "mobile_auth": "legacy", "mobile_sms_available": False, "mobile_demo": False,
+        "mobile_sms_error": "Mobile sign-in is disabled on this server.",
+    }
     assert client.post("/api/auth/otp/request", json={"phone": account["phone"]}).status_code == 503
     assert client.post("/api/auth/register", json=account).status_code == 400
     sent = ask(email.upper(), "register")

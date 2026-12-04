@@ -6,11 +6,12 @@ import os
 import re
 import secrets
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import select, update
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from sqlalchemy import or_, select, update
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -19,13 +20,16 @@ from backend.database import engine, get_db
 from backend.dispatch import utc_now
 from backend.models import MobileChallenge, User
 from backend.otp import SMS_RESEND_SECONDS, TwilioConfig, limit, reserve_sms, send_sms, twilio
+from backend.phone_numbers import normalize_mobile, phone_identity, stored_phone_key
 from backend.sessions import AccountProfile, account_profile, current_user, issue_session, revoke_sessions
 
 AuthMode = Literal["legacy", "pilot", "sms"]
-MobileNumber = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[6-9][0-9]{9}$")]
+MobileNumber = Annotated[str, StringConstraints(strip_whitespace=True, max_length=32), AfterValidator(normalize_mobile)]
+MobileRole = Literal["user", "driver"]
 MAX_ATTEMPTS = 5
 DEMO_SID_PREFIX = "MO"
 DEMO_OTP_CODE = "123456"
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 def auth_mode() -> AuthMode:
@@ -44,7 +48,7 @@ def demo_otp() -> str:
 
 
 def is_demo_database(url: URL) -> bool:
-    return (url.get_backend_name() == "postgresql" and url.host in {"localhost", "127.0.0.1", "::1"}
+    return (url.get_backend_name() == "postgresql" and url.host in LOCAL_HOSTS
             and url.database == "gocity_demo" and not url.query)
 
 
@@ -54,7 +58,10 @@ def mobile_provider(db: Session | None = None, request: Request | None = None) -
         demo_otp()
         if request is not None:
             try:
-                is_local = request.client is not None and ip_address(request.client.host).is_loopback
+                origin = request.headers.get("origin")
+                is_local = (request.client is not None and ip_address(request.client.host).is_loopback
+                            and request.url.hostname in LOCAL_HOSTS
+                            and (origin is None or urlsplit(origin).hostname in LOCAL_HOSTS))
             except ValueError:
                 is_local = False
             if not is_local:
@@ -63,7 +70,8 @@ def mobile_provider(db: Session | None = None, request: Request | None = None) -
     account = os.getenv("TWILIO_ACCOUNT_SID", "")
     token = os.getenv("TWILIO_AUTH_TOKEN", "")
     service = os.getenv("TWILIO_VERIFY_LOGIN_SID", "")
-    if not re.fullmatch(r"AC[0-9a-fA-F]{32}", account) or not token or not re.fullmatch(r"VA[0-9a-fA-F]{32}", service):
+    if (os.getenv("OTP_PROVIDER", "twilio") != "twilio" or not re.fullmatch(r"AC[0-9a-fA-F]{32}", account)
+        or not token or not re.fullmatch(r"VA[0-9a-fA-F]{32}", service)):
         raise HTTPException(status_code=503, detail="SMS sign-in requires a configured Twilio Verify service. Contact GoCity support.")
     return account, token, service
 
@@ -90,6 +98,10 @@ class MobileRequest(BaseModel):
     phone: MobileNumber
 
 
+class MobileSignInRequest(MobileRequest):
+    role: MobileRole | None = None
+
+
 class MobileCode(BaseModel):
     challenge_id: UUID
     otp: str = Field(pattern=r"^[0-9]{6}$")
@@ -98,7 +110,7 @@ class MobileCode(BaseModel):
 class MobileRegistration(BaseModel):
     registration_token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)]
-    role: Literal["user", "driver"]
+    role: MobileRole
     language: Literal["en", "hi", "gu"] = "en"
 
 
@@ -118,6 +130,7 @@ class RegistrationRequired(BaseModel):
 
 def send_challenge(
     db: Session, request: Request, phone: str, enrollment_user_id: int | None = None,
+    *, requested_role: MobileRole | None = None,
 ) -> ChallengeResponse:
     config = mobile_provider(db, request)
     reserve_sms(db, request, phone)
@@ -129,17 +142,18 @@ def send_challenge(
     row = db.scalar(select(MobileChallenge).where(MobileChallenge.provider_sid == sid).with_for_update())
     if row is None:
         row = MobileChallenge(id=str(uuid4()), provider_sid=sid, phone=phone,
-                              enrollment_user_id=enrollment_user_id,
+                              enrollment_user_id=enrollment_user_id, requested_role=requested_role,
                               expires_at=utc_now() + timedelta(minutes=5 if config is None else 10))
         db.add(row)
-    elif row.used or row.phone != phone or row.attempts >= MAX_ATTEMPTS or row.expires_at <= utc_now():
+    elif row.used or stored_phone_key(row.phone) != phone or row.attempts >= MAX_ATTEMPTS or row.expires_at <= utc_now():
         db.commit()
         raise HTTPException(status_code=429, detail="Please wait for the previous OTP to expire before requesting another.")
-    elif row.enrollment_user_id != enrollment_user_id:
+    elif row.enrollment_user_id != enrollment_user_id or row.requested_role != requested_role:
         row.id = str(uuid4())
         row.enrollment_user_id = enrollment_user_id
+        row.requested_role = requested_role
     db.execute(update(MobileChallenge).where(
-        MobileChallenge.phone == phone,
+        phone_identity(MobileChallenge.phone) == phone,
         MobileChallenge.provider_sid != sid,
         MobileChallenge.used.is_(False),
     ).values(used=True))
@@ -159,9 +173,10 @@ def verify_challenge(
         MobileChallenge.id == str(payload.challenge_id),
         MobileChallenge.enrollment_user_id == enrollment_user_id,
     ).with_for_update())
-    if (not row or row.used or row.expires_at <= utc_now()
-        or row.provider_sid.startswith(DEMO_SID_PREFIX) != (config is None)):
-        raise HTTPException(status_code=400, detail="OTP expired or already used. Request another OTP.")
+    if not row or row.used or row.provider_sid.startswith(DEMO_SID_PREFIX) != (config is None):
+        raise HTTPException(status_code=400, detail="OTP challenge is unavailable or already used. Request another OTP.")
+    if row.expires_at <= utc_now():
+        raise HTTPException(status_code=400, detail="OTP expired. Request another OTP.")
     if row.attempts >= MAX_ATTEMPTS:
         raise HTTPException(status_code=429, detail="Too many attempts. Request another OTP after this one expires.")
 
@@ -170,7 +185,7 @@ def verify_challenge(
     else:
         result = twilio(config, "VerificationCheck", {"VerificationSid": row.provider_sid, "Code": payload.otp})
         approved = (result.get("status") == "approved" and result.get("sid") == row.provider_sid
-                    and result.get("to") == "+91" + row.phone)
+                    and result.get("to") == stored_phone_key(row.phone))
     if not approved:
         row.attempts += 1
         db.commit()
@@ -189,24 +204,27 @@ def sign_in(user: User, db: Session) -> SignedIn:
 
 
 @router.post("/request")
-def request_code(payload: MobileRequest, request: Request, db: Session = Depends(get_db)) -> ChallengeResponse:
-    return send_challenge(db, request, payload.phone)
+def request_code(payload: MobileSignInRequest, request: Request, db: Session = Depends(get_db)) -> ChallengeResponse:
+    return send_challenge(db, request, payload.phone, requested_role=payload.role)
 
 
 @router.post("/verify")
 def verify_code(payload: MobileCode, request: Request, db: Session = Depends(get_db)) -> SignedIn | RegistrationRequired:
     challenge = verify_challenge(db, request, payload)
-    user = db.scalar(select(User).where(User.phone == challenge.phone).with_for_update())
+    user = db.scalar(select(User).where(phone_identity(User.phone) == stored_phone_key(challenge.phone)).with_for_update())
     if user is not None:
         if challenge.provider_sid.startswith(DEMO_SID_PREFIX):
-            if user.role == "admin":
+            if user.role == "admin" or not user.demo_account:
                 db.commit()
-                raise HTTPException(status_code=403, detail="Demo OTP is unavailable for administrator accounts.")
+                raise HTTPException(status_code=403, detail="Demo OTP is available only for demo accounts.")
         elif not user.is_verified:
             db.commit()
             detail = ("Sign in with your existing method and verify your mobile number in Account settings."
                       if auth_mode() == "pilot" else "This account needs mobile verification. Contact GoCity support.")
             raise HTTPException(status_code=409, detail=detail)
+        if challenge.requested_role and user.role != challenge.requested_role:
+            db.commit()
+            raise HTTPException(status_code=409, detail="This number is registered for a different account type.")
         return sign_in(user, db)
 
     token = secrets.token_urlsafe(32)
@@ -224,10 +242,12 @@ def register(payload: MobileRegistration, request: Request, db: Session = Depend
         MobileChallenge.registration_hash == registration_hash(payload.registration_token),
         MobileChallenge.registration_expires_at > utc_now(),
         demo_challenge if is_demo else ~demo_challenge,
+        or_(MobileChallenge.requested_role.is_(None), MobileChallenge.requested_role == payload.role),
     ).values(registration_hash=None, registration_expires_at=None).returning(MobileChallenge.phone)).scalar_one_or_none()
     if phone is None:
         raise HTTPException(status_code=400, detail="Registration verification expired or already used. Request another OTP.")
-    user = User(name=payload.name, phone=phone, role=payload.role, language=payload.language, is_verified=not is_demo)
+    user = User(name=payload.name, phone=stored_phone_key(phone), role=payload.role, language=payload.language,
+                is_verified=not is_demo, demo_account=is_demo)
     db.add(user)
     try:
         db.flush()
@@ -253,12 +273,14 @@ def verify_enrollment(
     locked_user = db.scalar(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
     if locked_user is None:
         raise HTTPException(status_code=401, detail="This account is unavailable.")
-    existing = db.scalar(select(User.id).where(User.phone == challenge.phone, User.id != user_id))
+    phone = stored_phone_key(challenge.phone)
+    existing = db.scalar(select(User.id).where(phone_identity(User.phone) == phone, User.id != user_id))
     if existing is not None:
         db.commit()
         raise HTTPException(status_code=409, detail="This mobile number is already in use.")
-    changed = locked_user.phone != challenge.phone
-    locked_user.phone = challenge.phone
+    changed = stored_phone_key(locked_user.phone) != phone
+    if changed:
+        locked_user.phone = phone
     locked_user.is_verified = True
     try:
         if changed:

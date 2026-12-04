@@ -1,12 +1,11 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Bell, CarFront, CircleHelp, ClipboardCheck, CreditCard, FileText, Gauge, House, LogOut, MapPin, Menu, Package, Settings, ShieldCheck, Truck, UserRound, UsersRound, Wallet, WifiOff, X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { API_BASE, getToken, setToken, api } from './api';
 import { AuthLayout, Language, Logo, useAuthOptions } from './Auth';
 import { ChangePassword, EmailEnrollment, LegacyAuth } from './auth/LegacyAuth';
-import { MobileAuth, MobileForm } from './auth/MobileAuth';
-import { driverSignInPath } from './auth/mobile';
+import { driverSignInPath, internationalPhone } from './auth/mobile';
 import { RoleSelectionPage } from './roles/RoleSelectionPage';
 import { mobileAuthBasePath, roleForLoginPath } from './roles/paths';
 import { BookingPage, BookingRoute, Empty, ErrorText, isActive, statusName, Tracking } from './Booking';
@@ -14,6 +13,9 @@ import { AdminDashboard, DriverDashboard } from './Operations';
 import { money, titleCase } from './brand';
 import { LocaleProvider, useLocale } from './locale';
 import './styles.css';
+
+const MobileAuth = lazy(() => import('./auth/MobileAuth').then(module => ({ default: module.MobileAuth })));
+const MobileForm = lazy(() => import('./auth/MobileAuth').then(module => ({ default: module.MobileForm })));
 
 const menu = {
   user: [['Home', '/app', House], ['Book Ride', '/app/ride', CarFront], ['Delivery', '/app/delivery', Package], ['My Trips', '/app/trips', FileText], ['Payments', '/app/payments', CreditCard], ['Saved Addresses', '/app/addresses', MapPin], ['Notifications', '/app/notifications', Bell], ['Settings', '/app/settings', Settings], ['Support', '/app/support', CircleHelp]],
@@ -223,7 +225,7 @@ function AccountSettings({ profile, refreshProfile, signOut, dark, setDark, lang
     <div className="avatar large">{profile.photo_url ? <img src={profile.photo_url} alt="" /> : profile.name.slice(0, 1).toUpperCase()}</div>
     <form className="stack" onSubmit={e => { e.preventDefault(); const values = new FormData(e.currentTarget); update.mutate({ name: values.get('name'), language }); }}>
       <label>{t("Full name")}<input name="name" required minLength={2} maxLength={100} defaultValue={profile.name} /></label>
-      <label>{t("Mobile number")}<input value={`+91 ${profile.phone}`} readOnly /></label>
+      <label>{t("Mobile number")}<input value={internationalPhone(profile.phone)} readOnly /></label>
       <Language value={language} onChange={setLanguage} />
       <label className="checkbox"><input type="checkbox" checked={dark} onChange={e => setDark(e.target.checked)} /> {t("Dark mode")}</label>
       <ErrorText error={update.error} />{update.isSuccess && <p className="notice" role="status">{t("Profile saved.")}</p>}
@@ -257,7 +259,11 @@ function AccountSettings({ profile, refreshProfile, signOut, dark, setDark, lang
 
 export default function App() {
   const [language, setLanguage] = usePreference('gocity-language', 'en');
-  return <LocaleProvider language={language}><AppRoutes language={language} setLanguage={setLanguage} /></LocaleProvider>;
+  return <LocaleProvider language={language}>
+    <Suspense fallback={<div className="session-loading" role="status"><Logo /></div>}>
+      <AppRoutes language={language} setLanguage={setLanguage} />
+    </Suspense>
+  </LocaleProvider>;
 }
 
 function AppRoutes({ language, setLanguage }) {
@@ -330,14 +336,13 @@ function SignInRoute({ pathname, role, language, navigate, signIn, signInMobile,
   const admin = pathname === '/admin/login';
   const mode = { '/login': 'login', '/register': 'register', '/otp': 'otp', '/forgot': 'forgot', '/admin/login': 'login' }[pathname];
   if (!selectedRole && !mode && pathname !== '/mobile-login') return <Navigate to="/" replace />;
+  const availabilityStatus = auth.isPending ? <p role="status">{t('Loading sign-in options')}</p> : auth.isError ? <>
+    <ErrorText error={auth.error} />
+    <button type="button" className="text-btn" onClick={() => auth.refetch()}>{t('Retry')}</button>
+  </> : auth.data?.mobile_sms_error ? <p className="error" role="alert">{t(auth.data.mobile_sms_error)}</p> : undefined;
   if (selectedRole) {
     return <MobileAuth basePath={pathname} role={selectedRole} lockRole language={language} available={!!auth.data?.mobile_sms_available}
-      availabilityStatus={auth.isPending ? <p role="status">{t('Loading sign-in options')}</p> : auth.isError ? <>
-        <ErrorText error={auth.error} />
-        <button type="button" className="text-btn" onClick={() => auth.refetch()}>{t('Retry')}</button>
-      </> : undefined}
-      alternativeSignIn={!auth.data?.mobile_sms_available && auth.data?.email_otp
-        ? <Link className="text-btn" to="/otp">{t('Use email instead')}</Link> : undefined}
+      demo={auth.data?.mobile_demo} availabilityStatus={availabilityStatus}
       onBack={back} onSession={completeRoleSignIn} />;
   }
   if (auth.isPending) return <div className="session-loading" role="status"><Logo />{t('Loading sign-in options')}</div>;
@@ -350,7 +355,8 @@ function SignInRoute({ pathname, role, language, navigate, signIn, signInMobile,
   if (pathname === '/mobile-login' && authMode !== 'pilot') return <Navigate to="/login" replace />;
   if (authMode === 'sms' || pathname === '/mobile-login') {
     return <MobileAuth basePath={pathname} role={role} language={language} available={!!auth.data.mobile_sms_available}
-      onBack={authMode === 'pilot' ? () => navigate('/login') : back} onSession={signInMobile} />;
+      demo={auth.data.mobile_demo} availabilityStatus={availabilityStatus}
+      onBack={authMode === 'pilot' ? () => navigate('/login') : back} onSession={completeRoleSignIn} />;
   }
   if (location.pathname !== pathname) return <Navigate to={pathname} replace />;
   return <LegacyAuth role={role} admin={admin} mode={mode} options={auth} changeMode={value => navigate('/' + value)}

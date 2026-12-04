@@ -1,4 +1,4 @@
-import { useRef, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { useLocale } from '../locale';
 
 export const emptyCode = (): string[] => Array<string>(6).fill('');
@@ -10,6 +10,10 @@ export function OtpInput({ value, disabled, onChange }: {
 }) {
   const t = useLocale();
   const fields = useRef<Array<HTMLInputElement | null>>([]);
+
+  useEffect(() => {
+    if (!disabled) fields.current[0]?.focus();
+  }, [disabled]);
 
   function enter(index: number, raw: string) {
     const digits = raw.replace(/[^0-9]/g, '').slice(0, 6);
@@ -29,17 +33,22 @@ export function OtpInput({ value, disabled, onChange }: {
   }
 
   function navigate(index: number, event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      fields.current[index + (event.key === 'ArrowLeft' ? -1 : 1)]?.focus();
+      return;
+    }
     if (event.key !== 'Backspace' || value[index] || index === 0) return;
     event.preventDefault();
     enter(index - 1, '');
     fields.current[index - 1]?.focus();
   }
 
-  return <fieldset className="otp-row" aria-label={t('Verification code')}>
+  return <fieldset className="otp-row" aria-label={t('Verification code')} dir="ltr">
     {value.map((digit, index) => <input key={index}
       ref={element => { fields.current[index] = element; }}
       aria-label={t('Digit {number} of 6', { number: index + 1 })}
-      autoFocus={index === 0 && !disabled} autoComplete={index === 0 ? 'one-time-code' : 'off'}
+      autoComplete={index === 0 ? 'one-time-code' : 'off'}
       inputMode="numeric" pattern="[0-9]" placeholder="–" required disabled={disabled} value={digit}
       onFocus={event => event.currentTarget.select()} onChange={event => enter(index, event.target.value)}
       onPaste={event => paste(index, event)} onKeyDown={event => navigate(index, event)} />)}

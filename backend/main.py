@@ -101,21 +101,23 @@ def health(db: Session = Depends(get_db)):
 
 
 @app.get("/api/auth/options")
-def auth_options(request: Request):
+def auth_options(request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
     mode = auth_mode()
-    try:
-        mobile_provider(request=request)
-        mobile_available = True
-    except HTTPException:
-        mobile_available = False
+    mobile_options = {"mobile_auth": mode, "mobile_sms_available": False, "mobile_demo": False,
+                      "mobile_sms_error": "Mobile sign-in is disabled on this server."}
+    if mode != "legacy":
+        try:
+            config = mobile_provider(request=request)
+        except HTTPException as error:
+            mobile_options["mobile_sms_error"] = error.detail
+        else:
+            mobile_options.update(mobile_sms_available=True, mobile_demo=config is None, mobile_sms_error=None)
     if mode == "sms":
-        return {"mobile_auth": mode, "mobile_sms_available": mobile_available,
+        return {**mobile_options,
                 "email_otp": False, "sms_otp": False, "email_registration_required": False}
     from backend.legacy_auth import legacy_options
-    options = legacy_options()
-    if mode == "pilot":
-        return {**options, "mobile_auth": mode, "mobile_sms_available": mobile_available}
-    return options
+    return {**legacy_options(), **mobile_options}
 
 
 @app.get("/api/auth/sessions")

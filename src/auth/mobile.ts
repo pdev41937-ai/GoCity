@@ -17,6 +17,8 @@ export type Account = {
 type AuthOptions = {
   mobile_auth?: 'legacy' | 'pilot' | 'sms';
   mobile_sms_available?: boolean;
+  mobile_demo?: boolean;
+  mobile_sms_error?: string | null;
   email_otp: boolean;
   sms_otp: boolean;
   email_registration_required: boolean;
@@ -31,15 +33,20 @@ export type Session = { access_token: string; user: Account };
 type RegistrationProof = { registration_token: string };
 export type MobileFlow = 'sign-in' | 'enroll';
 
+export function internationalPhone(phone: string): string {
+  if (phone.startsWith('+')) return phone;
+  return phone.length === 12 && phone.startsWith('91') ? `+${phone}` : `+91${phone}`;
+}
+
 const path = (flow: MobileFlow) => flow === 'enroll' ? '/api/auth/mobile/enroll' : '/api/auth/mobile';
 
 export function getAuthOptions(): Promise<AuthOptions> {
   return api('/api/auth/options', { token: null, cache: 'no-store' });
 }
 
-export function requestCode(flow: MobileFlow, phone: string): Promise<Challenge> {
+export function requestCode(flow: MobileFlow, phone: string, role?: Role): Promise<Challenge> {
   return api(`${path(flow)}/request`, {
-    method: 'POST', body: { phone }, ...(flow === 'sign-in' ? { token: null } : {}),
+    method: 'POST', body: role ? { phone, role } : { phone }, ...(flow === 'sign-in' ? { token: null } : {}),
   });
 }
 
@@ -69,6 +76,6 @@ export async function driverSignInPath(token: string): Promise<string> {
     return driver.document_status === 'approved' ? '/driver' : '/driver/onboarding';
   } catch {
     // The dashboard can retry loading driver state without discarding the verified session.
-    return '/driver';
+    return '/driver/onboarding';
   }
 }

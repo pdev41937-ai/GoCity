@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banknote, CarFront, Check, ClipboardCheck, Clock3, FileText, MapPin, Navigation, Package, Radio, ShieldCheck, Star, UsersRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, downloadFile, encodeFile } from './api';
+import { internationalPhone } from './auth/mobile';
 import { deliveryVehicles, locate, money, rideVehicles, titleCase } from './brand';
 import { BookingRoute, Empty, ErrorText, googleDirections, MapPreview, statusName, VehicleImage } from './Booking';
 import { checkout } from './checkout';
@@ -191,7 +192,7 @@ export function DriverDashboard({ profile, dark, page }) {
         {state.document_status === 'approved' && (active ? <>
           <div className="section-heading"><h2>{t("Active booking")}</h2><span className="tag approved">{t(statusName(active.status))}</span></div>
           <BookingRoute booking={active} /><p><strong>{money(active.price)}</strong> · {t(titleCase(active.payment))}</p>
-          {active.customer && <p>{active.customer.name} · <a href={`tel:+91${active.customer.phone}`}>{t("Call customer")}</a></p>}
+          {active.customer && <p>{active.customer.name} · <a href={`tel:${internationalPhone(active.customer.phone)}`}>{t("Call customer")}</a></p>}
           {active.package && <p>{active.package.package_type} · {active.package.weight_kg} kg{active.notes && <> · {active.notes}</>}</p>}
           {active.package_photo && <button className="text-btn" onClick={() => downloadFile(active.package_photo, 'package-photo').catch(error => setGpsError(error.message))}>{t("Download package photo")}</button>}
           {active.route?.pickup_coordinates && (active.route.provider === 'Google Maps'
