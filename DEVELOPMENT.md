@@ -74,7 +74,7 @@ npm.cmd run dev:demo
 
 Open `http://127.0.0.1:5173`, choose a role, and enter a test number. The launcher applies migrations, starts both local servers, and verifies that the API advertises Demo Mode. It sets `APP_ENV=development`, `GOCITY_AUTH_MODE=sms`, `OTP_PROVIDER=mock`, and `DEMO_OTP=123456`. The frontend uses the local Vite API proxy even if a deployed `VITE_API_URL` is present in another local environment file.
 
-Demo challenges expire after five minutes. Resends require a 60-second wait. The demo can sign in only accounts created in demo mode and leaves their mobile ownership unverified. The mock provider requires loopback requests, a local frontend origin, and the local `gocity_demo` database. The hosted API uses Twilio Verify for passwordless SMS.
+After the correct OTP, the demo creates a User profile if needed and opens the dashboard. Demo Rider registration still opens the Rider setup. Challenges expire after five minutes and resends require a 60-second wait. The demo can sign in only accounts created in demo mode and leaves their mobile ownership unverified. The mock provider requires loopback requests, a local frontend origin, and the local `gocity_demo` database. The hosted API uses Twilio Verify for passwordless SMS.
 
 <details>
 <summary>Imagegen prompts for the local assets</summary>

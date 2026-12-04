@@ -329,22 +329,29 @@ def demo(monkeypatch):
         yield client, clock
 
 
-@pytest.mark.parametrize("role", ["user", "driver"])
+@pytest.mark.parametrize("role", [None, "user", "driver"])
 def test_demo_registration_signin_and_logout(demo, role):
     client, clock = demo
     phone = number()
     assert client.get("/api/auth/options").json()["mobile_sms_available"] is True
     assert client.get("/api/auth/options").json()["mobile_demo"] is True
-    proof = {**request_code(client, phone), "otp": "123456"}
+    proof = {**request_code(client, phone, role=role), "otp": "123456"}
     assert client.post(BASE + "/verify", json={**proof, "otp": CODE}).status_code == 400
+    with SessionLocal() as db:
+        assert db.scalar(select(User.id).where(User.phone == "+91" + phone)) is None
     response = client.post(BASE + "/verify", json=proof)
-    assert set(response.json()) == {"registration_token"}
+    assert response.status_code == 200
     assert client.post(BASE + "/verify", json=proof).status_code == 400
-    payload = {**response.json(), "name": "Demo Account", "role": role}
-    registration = client.post(BASE + "/register", json=payload)
-    assert registration.status_code == 201
-    session = registration.json()
-    assert session["user"]["role"] == role and session["user"]["phone_verified"] is False
+    if role == "driver":
+        assert set(response.json()) == {"registration_token"}
+        payload = {**response.json(), "name": "Demo Rider", "role": role}
+        registration = client.post(BASE + "/register", json=payload)
+        assert registration.status_code == 201
+        session = registration.json()
+    else:
+        session = response.json()
+        assert session["user"]["name"] == "Demo User"
+    assert session["user"]["role"] == (role or "user") and session["user"]["phone_verified"] is False
     assert client.get("/api/auth/me", headers=authorization(session)).json() == session["user"]
     assert client.get("/api/drivers/me", headers=authorization(session)).status_code == (200 if role == "driver" else 403)
     assert client.post("/api/auth/logout", headers=authorization(session)).status_code == 200

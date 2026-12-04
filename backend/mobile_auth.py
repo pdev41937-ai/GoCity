@@ -199,6 +199,16 @@ def sign_in(user: User, db: Session) -> SignedIn:
     return SignedIn(access_token=issue_session(user, db), user=profile)
 
 
+def create_account_and_sign_in(user: User, db: Session) -> SignedIn:
+    db.add(user)
+    try:
+        db.flush()
+        return sign_in(user, db)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="An account already exists for this number. Sign in with a new OTP.") from None
+
+
 @router.post("/request")
 def request_code(payload: MobileSignInRequest, request: Request, db: Session = Depends(get_db)) -> ChallengeResponse:
     return send_challenge(db, request, payload.phone, requested_role=payload.role)
@@ -207,9 +217,11 @@ def request_code(payload: MobileSignInRequest, request: Request, db: Session = D
 @router.post("/verify")
 def verify_code(payload: MobileCode, request: Request, db: Session = Depends(get_db)) -> SignedIn | RegistrationRequired:
     challenge = verify_challenge(db, request, payload)
-    user = db.scalar(select(User).where(phone_identity(User.phone) == stored_phone_key(challenge.phone)).with_for_update())
+    phone = stored_phone_key(challenge.phone)
+    is_demo = challenge.provider_sid.startswith(DEMO_SID_PREFIX)
+    user = db.scalar(select(User).where(phone_identity(User.phone) == phone).with_for_update())
     if user is not None:
-        if challenge.provider_sid.startswith(DEMO_SID_PREFIX):
+        if is_demo:
             if user.role == "admin" or not user.demo_account:
                 db.commit()
                 raise HTTPException(status_code=403, detail="Demo OTP is available only for demo accounts.")
@@ -222,6 +234,11 @@ def verify_code(payload: MobileCode, request: Request, db: Session = Depends(get
             db.commit()
             raise HTTPException(status_code=409, detail="This number is registered for a different account type.")
         return sign_in(user, db)
+
+    if is_demo and challenge.requested_role != "driver":
+        # verify_challenge has already checked the local demo provider and the OTP.
+        user = User(name="Demo User", phone=phone, role="user", demo_account=True, is_verified=False)
+        return create_account_and_sign_in(user, db)
 
     token = secrets.token_urlsafe(32)
     challenge.registration_hash = registration_hash(token)
@@ -244,13 +261,7 @@ def register(payload: MobileRegistration, request: Request, db: Session = Depend
         raise HTTPException(status_code=400, detail="Registration verification expired or already used. Request another OTP.")
     user = User(name=payload.name, phone=stored_phone_key(phone), role=payload.role, language=payload.language,
                 is_verified=not is_demo, demo_account=is_demo)
-    db.add(user)
-    try:
-        db.flush()
-        return sign_in(user, db)
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(status_code=409, detail="An account already exists for this number. Sign in with a new OTP.") from None
+    return create_account_and_sign_in(user, db)
 
 
 @enrollment_router.post("/request")
