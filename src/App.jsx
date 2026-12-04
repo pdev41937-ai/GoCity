@@ -5,10 +5,10 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, usePa
 import { API_BASE, getToken, setToken, api } from './api';
 import { AuthLayout, Language, Logo, useAuthOptions } from './Auth';
 import { ChangePassword, EmailEnrollment, LegacyAuth } from './auth/LegacyAuth';
-import { MobileAuth, MobileForm, mobileAuthBasePath } from './auth/MobileAuth';
+import { MobileAuth, MobileForm } from './auth/MobileAuth';
 import { driverSignInPath } from './auth/mobile';
 import { RoleSelectionPage } from './roles/RoleSelectionPage';
-import { roleForLoginPath } from './roles/paths';
+import { mobileAuthBasePath, roleForLoginPath } from './roles/paths';
 import { BookingPage, BookingRoute, Empty, ErrorText, isActive, statusName, Tracking } from './Booking';
 import { AdminDashboard, DriverDashboard } from './Operations';
 import { money, titleCase } from './brand';
@@ -240,7 +240,7 @@ function AccountSettings({ profile, refreshProfile, signOut, dark, setDark, lang
     <h2>{t("Account security")}</h2>
     {authOptions.data?.mobile_auth === 'pilot' && <details>
       <summary>{t(profile.phone_verified ? 'Update verified mobile number' : 'Verify your mobile number')}</summary>
-      <MobileForm initialPhone={profile.phone} available={!!authOptions.data.mobile_sms_available}
+      <MobileForm flow="enroll" initialPhone={profile.phone} available={!!authOptions.data.mobile_sms_available}
         onVerified={refreshProfile} onSession={signInMobile} />
     </details>}
     {authOptions.isSuccess && authOptions.data.mobile_auth !== 'sms' && <>
