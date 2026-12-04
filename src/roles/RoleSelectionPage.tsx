@@ -1,7 +1,7 @@
 ﻿import { useRef, useState, type MouseEvent } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Language, Logo } from '../Auth';
+import { Language } from '../Auth';
 import { useLocale } from '../locale';
 import type { Language as LanguageCode, Role } from '../auth/mobile';
 import { roleLoginPath } from './paths';
@@ -108,7 +108,8 @@ export function RoleSelectionPage({ language, setLanguage }: PageProps) {
   return <main className="role-page">
     <div className="role-content">
       <header className="role-header">
-        <Logo />
+        <img className="role-header-logo" src="/assets/gocity-logo-cropped.png"
+          alt="GoCity Cruiser" width={339} height={255} />
         <h1>{headingStart}<em>GoCity Cruiser</em>{headingEnd}</h1>
         <p>{t('Choose your role to continue')}</p>
       </header>
