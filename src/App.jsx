@@ -330,17 +330,20 @@ function SignInRoute({ pathname, role, language, navigate, signIn, signInMobile,
   const admin = pathname === '/admin/login';
   const mode = { '/login': 'login', '/register': 'register', '/otp': 'otp', '/forgot': 'forgot', '/admin/login': 'login' }[pathname];
   if (!selectedRole && !mode && pathname !== '/mobile-login') return <Navigate to="/" replace />;
+  if (selectedRole) {
+    return <MobileAuth basePath={pathname} role={selectedRole} lockRole language={language} available={!!auth.data?.mobile_sms_available}
+      availabilityStatus={auth.isPending ? <p role="status">{t('Loading sign-in options')}</p> : auth.isError ? <>
+        <ErrorText error={auth.error} />
+        <button type="button" className="text-btn" onClick={() => auth.refetch()}>{t('Retry')}</button>
+      </> : undefined}
+      onBack={back} onSession={completeRoleSignIn} />;
+  }
   if (auth.isPending) return <div className="session-loading" role="status"><Logo />{t('Loading sign-in options')}</div>;
   if (auth.isError) return <AuthLayout onBack={back}>
     <ErrorText error={auth.error} /><button className="btn primary" onClick={() => auth.refetch()}>{t('Retry')}</button>
   </AuthLayout>;
 
   const authMode = auth.data.mobile_auth;
-  if (selectedRole) {
-    return <MobileAuth basePath={pathname} role={selectedRole} lockRole language={language} available={!!auth.data.mobile_sms_available}
-      unavailableMessage={authMode === 'pilot' || authMode === 'sms' ? undefined : 'Mobile sign-in is currently unavailable. Contact GoCity support.'}
-      onBack={back} onSession={completeRoleSignIn} />;
-  }
   if (authMode === 'sms' && pathname !== '/login') return <Navigate to="/login" replace />;
   if (pathname === '/mobile-login' && authMode !== 'pilot') return <Navigate to="/login" replace />;
   if (authMode === 'sms' || pathname === '/mobile-login') {

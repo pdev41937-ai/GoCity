@@ -1,4 +1,5 @@
 export const brandLogo = '/assets/gocity-cruiser-logo.png';
+export const paperPlaneLogo = '/assets/gocity-logo-cropped.png';
 export const cityPhoto = '/assets/gocity-city.webp';
 export const cityCenter = [72.5714, 23.0225];
 export const money = value => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(value);

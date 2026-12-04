@@ -1,0 +1,191 @@
+.mobile-auth {
+  --ink: #0a1b3d;
+  --sub: #4a5872;
+  --surface: #f9fcff;
+  --line: #bbcee8;
+  --blue: #0781f4;
+  --blue-ink: #095cae;
+  --danger: #a61e2b;
+  --danger-bg: #fff0f2;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+  overflow: clip;
+  color: var(--ink);
+  color-scheme: light;
+  background: radial-gradient(ellipse at 50% 27%, #fff 3%, #ecf6fe 48%, #d6eafb 100%);
+}
+
+.mobile-auth::before,
+.mobile-auth::after {
+  position: absolute;
+  z-index: -1;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #dcedfc, #aad5f8b3);
+  content: '';
+  pointer-events: none;
+}
+
+.mobile-auth::before { inset: -16rem auto auto -16rem; width: 29rem; height: 22rem; rotate: -36deg; }
+.mobile-auth::after { inset: 7rem -24rem auto auto; width: 32rem; height: 34rem; rotate: -36deg; }
+
+.mobile-auth-content {
+  position: relative;
+  width: min(calc(100% - clamp(36px, 13vw, 80px)), 558px);
+  margin-inline: auto;
+  padding-block: clamp(27px, 5vw, 37px) 16px;
+}
+
+.mobile-auth-content .back-link { position: absolute; top: 11px; left: 0; }
+.mobile-auth-content .role-header-logo { width: clamp(122px, 32vw, 177px); }
+
+.mobile-auth-panel {
+  margin-top: clamp(22px, 6vw, 29px);
+  padding: clamp(24px, 6vw, 38px) clamp(18px, 5.4vw, 33px);
+  border: 1px solid #fff;
+  border-radius: clamp(25px, 7vw, 39px);
+  background: linear-gradient(152deg, #fff, #f7fbff 80%);
+  box-shadow: 0 14px 29px #176bb72a;
+}
+
+.mobile-auth-heading { text-align: center; }
+.mobile-auth-heading,
+.mobile-auth-panel form { animation: mobile-auth-arrive .24s ease-out both; }
+
+.mobile-auth-badge {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(54px, 14vw, 74px);
+  aspect-ratio: 1;
+  margin: 0 auto 13px;
+  border-radius: 19%;
+  color: #0879e9;
+  background: linear-gradient(145deg, #d7ebfd, #c5e2fc);
+}
+.mobile-auth-badge > svg:first-child { width: 64%; height: 64%; stroke-width: 2.4; }
+.mobile-user-icon { fill: currentColor; }
+.mobile-auth-badge > svg:last-child {
+  position: absolute;
+  right: -5px;
+  bottom: -4px;
+  width: 39%;
+  height: 39%;
+  padding: 2px;
+  border: 2px solid white;
+  border-radius: 50%;
+  color: white;
+  background: #087bea;
+  stroke-width: 3.2;
+}
+.mobile-auth-badge::after {
+  position: absolute;
+  top: -6px;
+  right: -10px;
+  width: 9px;
+  height: 2px;
+  border-radius: 5px;
+  background: #0781f4;
+  box-shadow: 4px 6px #0781f4, -4px -6px #0781f4;
+  rotate: -42deg;
+  content: '';
+}
+
+.mobile-auth-heading h1 {
+  color: var(--ink);
+  font-size: clamp(1.6rem, 7vw, 2.65rem);
+  font-weight: 800;
+  line-height: 1.14;
+  letter-spacing: -.035em;
+  text-wrap: balance;
+}
+.mobile-auth-heading h1 span { color: #0872da; }
+.mobile-auth-heading p { margin-top: 7px; color: var(--sub); font-size: clamp(.9rem, 3.8vw, 1.05rem); }
+.mobile-auth-heading .mobile-masked-phone { color: var(--ink); font-weight: 650; }
+
+.mobile-auth-panel .stack { margin-top: clamp(17px, 5vw, 24px); gap: 16px; }
+.mobile-auth-panel .stack label:not(.checkbox):not(.language) { font-size: clamp(.9rem, 3.8vw, 1rem); font-weight: 650; }
+.mobile-auth-panel .input-group,
+.mobile-auth-panel .stack input:not([type=checkbox]),
+.mobile-auth-panel .stack select { background: #f6faff; }
+.mobile-auth-panel .input-group {
+  min-height: 49px;
+  border-color: var(--line);
+  border-radius: 14px;
+}
+.mobile-auth-panel .input-group .mobile-country { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
+.mobile-auth-panel .stack input:not([type=checkbox]) { font-size: 1rem; }
+
+.mobile-flag {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 16px;
+  border-radius: 3px;
+  background: linear-gradient(#ff971d 33.33%, #fff 33.33% 66.66%, #138808 66.66%);
+}
+.mobile-flag::before { width: 6px; height: 6px; border: 1px solid #174c9e; border-radius: 50%; content: ''; }
+
+.mobile-auth-panel .otp-row { gap: clamp(4px, 2vw, 10px); }
+.mobile-auth-panel .otp-row input:not([type=checkbox]) {
+  min-height: clamp(43px, 12vw, 55px);
+  color: var(--ink);
+  font-size: 1.35rem;
+  font-weight: 650;
+}
+
+.mobile-auth-panel .btn.primary {
+  position: relative;
+  min-height: 51px;
+  padding-inline: 33px;
+  border-radius: 14px;
+  background: linear-gradient(155deg, #1689df, #0874df 50%, #0756bf);
+  box-shadow: inset 0 -2px #0557aa60;
+  font-size: clamp(1rem, 4.3vw, 1.18rem);
+  font-weight: 750;
+}
+.mobile-auth-panel .btn.primary:not(:disabled):hover { background: linear-gradient(150deg, #096fc6, #0755af); }
+.mobile-auth-panel .btn.primary svg { position: absolute; right: 13px; width: 19px; height: 19px; }
+.mobile-auth-panel .auth-help { gap: 4px 16px; }
+.mobile-auth-panel .auth-help button { min-height: 39px; }
+
+.mobile-security {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  max-width: 46ch;
+  margin: 14px auto 0;
+  color: var(--sub);
+  font-size: clamp(.74rem, 3.2vw, .86rem);
+  line-height: 1.4;
+  text-align: center;
+}
+.mobile-security svg { flex: 0 0 22px; width: 22px; height: 22px; color: #0872da; }
+
+.mobile-auth .role-scene { flex: 1 0 auto; height: clamp(160px, 28vw, 245px); }
+.mobile-auth .role-scene-skyline { height: 66%; }
+.mobile-auth .role-scene-car { left: max(11%, calc(50% - 410px)); width: clamp(108px, 28cqw, 245px); }
+.mobile-auth .role-scene-rider { right: max(15%, calc(50% - 410px)); width: clamp(85px, 22cqw, 163px); }
+.mobile-auth .role-scene::after {
+  inset: auto -5% -43px;
+  height: 73px;
+  border-radius: 52% 38% 0 0 / 34% 66% 0 0;
+  background: linear-gradient(115deg, #0f8df1, #076bd2);
+  rotate: -2deg;
+}
+
+@keyframes mobile-auth-arrive {
+  from { opacity: .5; translate: 0 5px; }
+  to { opacity: 1; translate: 0; }
+}
+
+@media (min-width: 780px) {
+  .mobile-auth .role-scene { height: clamp(160px, 23svh, 245px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-auth-heading, .mobile-auth-panel form { animation: none; }
+}

@@ -2,9 +2,11 @@
 import { ArrowRight } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Language } from '../Auth';
+import { paperPlaneLogo } from '../brand';
 import { useLocale } from '../locale';
 import type { Language as LanguageCode, Role } from '../auth/mobile';
 import { roleLoginPath } from './paths';
+import { CityScene } from './CityScene';
 import './role-selection.css';
 
 const artPath = '/assets/role-selection';
@@ -75,15 +77,6 @@ function RoleSelectionCard({ role }: { role: Role }) {
   </Link>;
 }
 
-function AnimatedCityScene() {
-  return <div className="role-scene" aria-hidden="true">
-    <img className="role-scene-skyline" src={`${artPath}/city-skyline.webp`} alt="" />
-    <img className="role-scene-road" src={`${artPath}/city-road.webp`} alt="" />
-    <img className="role-scene-vehicle role-scene-car" src={`${artPath}/road-car.webp`} alt="" />
-    <img className="role-scene-vehicle role-scene-rider" src={`${artPath}/road-rider.webp`} alt="" />
-  </div>;
-}
-
 const legalCopy = {
   terms: 'This development portal is for evaluating GoCity booking and driver workflows. Use demo account details and sample bookings.',
   privacy: 'GoCity requests location access when you use a location feature. Use sample contact and document details in this development portal.',
@@ -108,7 +101,7 @@ export function RoleSelectionPage({ language, setLanguage }: PageProps) {
   return <main className="role-page">
     <div className="role-content">
       <header className="role-header">
-        <img className="role-header-logo" src="/assets/gocity-logo-cropped.png"
+        <img className="role-header-logo" src={paperPlaneLogo}
           alt="GoCity Cruiser" width={339} height={255} />
         <h1>{headingStart}<em>GoCity Cruiser</em>{headingEnd}</h1>
         <p>{t('Choose your role to continue')}</p>
@@ -118,7 +111,7 @@ export function RoleSelectionPage({ language, setLanguage }: PageProps) {
         <RoleSelectionCard role="driver" />
       </nav>
     </div>
-    <AnimatedCityScene />
+    <CityScene />
     <footer className="role-footer">
       <span>© {new Date().getFullYear()} CITY MOBILITY TECH LLP</span>
       <div className="role-footer-links">

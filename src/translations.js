@@ -331,6 +331,17 @@ Mobile sign-in is currently unavailable. Contact GoCity support.|मोबाइ
 Loading sign-in options|साइन-इन विकल्प लोड हो रहे हैं|સાઇન-ઇન વિકલ્પો લોડ થઈ રહ્યા છે
 Enter your mobile number|अपना मोबाइल नंबर दर्ज करें|તમારો મોબાઇલ નંબર દાખલ કરો
 Continue with OTP|OTP से जारी रखें|OTP સાથે આગળ વધો
+Login as {role}|{role} के रूप में लॉग इन करें|{role} તરીકે લૉગ ઇન કરો
+User|यूज़र|યુઝર
+Phone Number|फ़ोन नंबर|ફોન નંબર
+Send OTP|OTP भेजें|OTP મોકલો
+Enter your phone number|अपना फ़ोन नंबर दर्ज करें|તમારો ફોન નંબર દાખલ કરો
+Enter your phone number to continue|आगे बढ़ने के लिए अपना फ़ोन नंबर दर्ज करें|આગળ વધવા તમારો ફોન નંબર દાખલ કરો
+Enter the 6-digit verification code|6 अंकों का सत्यापन कोड दर्ज करें|6 અંકનો ચકાસણી કોડ દાખલ કરો
+Verify & Continue|सत्यापित करें और जारी रखें|ચકાસો અને આગળ વધો
+Digit {number} of 6|6 में से अंक {number}|6 માંથી અંક {number}
+Your mobile code was verified. Enter your name to continue.|आपका मोबाइल कोड सत्यापित हो गया है। आगे बढ़ने के लिए अपना नाम दर्ज करें।|તમારો મોબાઇલ કોડ ચકાસાઈ ગયો છે. આગળ વધવા તમારું નામ દાખલ કરો.
+Your number is safe with us. We’ll only use it for login and account-related updates.|आपका नंबर हमारे पास सुरक्षित है। हम इसका उपयोग सिर्फ़ लॉग इन और खाते से जुड़े अपडेट के लिए करेंगे।|તમારો નંબર અમારી પાસે સુરક્ષિત છે. અમે તેનો ઉપયોગ માત્ર લૉગ ઇન અને ખાતા સંબંધિત અપડેટ માટે કરીશું.
 Continue with SMS OTP|SMS OTP से जारी रखें|SMS OTP સાથે આગળ વધો
 Verify and Continue|सत्यापित करें और जारी रखें|ચકાસો અને આગળ વધો
 Resend OTP|OTP फिर से भेजें|OTP ફરી મોકલો

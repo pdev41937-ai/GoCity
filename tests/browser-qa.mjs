@@ -146,7 +146,7 @@ try {
     for (const role of ['user', 'rider']) {
       await evaluate(`document.querySelector('a[href="/login/${role}"]').click()`);
       await waitFor(`location.pathname === '/login/${role}'`);
-      await loaded('Enter your mobile number');
+      await loaded(role === 'user' ? 'Login as User' : 'Login as Rider');
       if (await evaluate('Boolean(document.querySelector("input[type=password],input[type=email]"))')) {
         throw new Error('Role selection opened a legacy sign-in form');
       }
