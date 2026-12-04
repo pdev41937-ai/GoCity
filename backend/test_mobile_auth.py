@@ -1,6 +1,7 @@
 ﻿from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 import os
+import secrets
 import subprocess
 import sys
 from urllib.parse import parse_qs
@@ -263,3 +264,75 @@ for path in ("/api/auth/login", "/api/auth/register"):
     assert client.post(path, json={}).status_code == 404
 assert client.get("/api/auth/options").json()["mobile_auth"] == "sms"
 """], env={**os.environ, "GOCITY_AUTH_MODE": "sms"}, check=True)
+
+
+@pytest.fixture
+def demo(monkeypatch):
+    if not mobile_auth.is_demo_database(engine.url):
+        pytest.skip("Requires the isolated localhost gocity_demo PostgreSQL database")
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("GOCITY_AUTH_MODE", "sms")
+    monkeypatch.setenv("OTP_PROVIDER", "mock")
+    monkeypatch.setenv("DEMO_OTP", "123456")
+    clock = [mobile_auth.utc_now()]
+    monkeypatch.setattr(mobile_auth, "utc_now", lambda: clock[0])
+    monkeypatch.setattr(otp, "utc_now", lambda: clock[0])
+    with TestClient(app, client=("127.0.0.1", 1)) as client:
+        yield client, clock
+
+
+@pytest.mark.parametrize("role", ["user", "driver"])
+def test_demo_registration_signin_and_logout(demo, role):
+    client, clock = demo
+    phone = number()
+    assert client.get("/api/auth/options").json()["mobile_sms_available"] is True
+    proof = {**request_code(client, phone), "otp": "123456"}
+    assert client.post(BASE + "/verify", json={**proof, "otp": CODE}).status_code == 400
+    response = client.post(BASE + "/verify", json=proof)
+    assert set(response.json()) == {"registration_token"}
+    assert client.post(BASE + "/verify", json=proof).status_code == 400
+    payload = {**response.json(), "name": "Demo Account", "role": role}
+    registration = client.post(BASE + "/register", json=payload)
+    assert registration.status_code == 201
+    session = registration.json()
+    assert session["user"]["role"] == role and session["user"]["phone_verified"] is False
+    assert client.get("/api/auth/me", headers=authorization(session)).json() == session["user"]
+    assert client.get("/api/drivers/me", headers=authorization(session)).status_code == (200 if role == "driver" else 403)
+    assert client.post("/api/auth/logout", headers=authorization(session)).status_code == 200
+    assert client.get("/api/auth/me", headers=authorization(session)).status_code == 401
+    clock[0] += timedelta(seconds=60)
+    existing = client.post(BASE + "/verify", json={**request_code(client, phone), "otp": "123456"})
+    assert existing.json()["user"] == session["user"]
+
+
+def test_demo_resend_expiry_and_attempt_limit(demo):
+    client, clock = demo
+    phone = number()
+    assert client.post(BASE + "/request", json={"phone": "5123456789"}).status_code == 422
+    proof = {**request_code(client, f" {phone} "), "otp": "123456"}
+    assert client.post(BASE + "/request", json={"phone": phone}).status_code == 429
+    clock[0] += timedelta(seconds=60)
+    replacement = {**request_code(client, phone), "otp": "123456"}
+    assert client.post(BASE + "/verify", json=proof).status_code == 400
+    for _ in range(5):
+        assert client.post(BASE + "/verify", json={**replacement, "otp": "000000"}).status_code == 400
+    assert client.post(BASE + "/verify", json=replacement).status_code == 429
+    clock[0] += timedelta(seconds=60)
+    expiring = {**request_code(client, phone), "otp": "123456"}
+    clock[0] += timedelta(minutes=5)
+    assert client.post(BASE + "/verify", json=expiring).status_code == 400
+
+
+def test_demo_rejects_nonlocal_and_hosted_use(demo, monkeypatch):
+    client, _ = demo
+    proof = {**request_code(client, number()), "otp": "123456"}
+    with TestClient(app, client=("192.0.2.1", 1)) as remote:
+        assert remote.post(BASE + "/verify", json=proof).status_code == 503
+    monkeypatch.setenv("RENDER", "true")
+    assert client.post(BASE + "/verify", json=proof).status_code == 503
+    monkeypatch.delenv("RENDER")
+    monkeypatch.setenv("APP_ENV", "production")
+    assert client.post(BASE + "/verify", json=proof).status_code == 503
+    production = subprocess.run([sys.executable, "-c", "import backend.main"], capture_output=True, text=True,
+                                env={**os.environ, "JWT_SECRET": secrets.token_urlsafe(48)})
+    assert production.returncode != 0 and "disables mock OTP" in production.stderr

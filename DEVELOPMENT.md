@@ -60,6 +60,21 @@ Switch to `sms` only after live checks have passed, the query returns no rows, a
 
 Run `npm run typecheck`, `npm run build`, and `python -m pytest -q backend`. For PostgreSQL integration, set both `DATABASE_URL` and `GOCITY_TEST_POSTGRES_URL` to an isolated test PostgreSQL database, run `python -m alembic -c backend/alembic.ini upgrade head`, and rerun the backend suite.
 
+### Local mobile OTP demo
+
+Create an empty local PostgreSQL database named `gocity_demo` with a local account. Use a dedicated database and test numbers for the demo. In the API terminal, set the following variables with your local PostgreSQL connection details.
+
+```powershell
+$env:DATABASE_URL = 'postgresql+psycopg://local_user:local_password@127.0.0.1:5432/gocity_demo'
+$env:APP_ENV = 'development'
+$env:GOCITY_AUTH_MODE = 'sms'
+$env:OTP_PROVIDER = 'mock'
+$env:DEMO_OTP = '123456'
+npm.cmd run dev:api
+```
+
+Run `npm.cmd run dev` in another terminal and open the local app. Demo challenges expire after five minutes. Resends require a 60-second wait. Demo registrations leave mobile ownership unverified. The mock provider is restricted to loopback requests and the local `gocity_demo` database. The hosted API uses Twilio Verify for passwordless SMS.
+
 <details>
 <summary>Imagegen prompts for the local assets</summary>
 

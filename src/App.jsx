@@ -5,7 +5,7 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, usePa
 import { API_BASE, getToken, setToken, api } from './api';
 import { AuthLayout, Language, Logo, useAuthOptions } from './Auth';
 import { ChangePassword, EmailEnrollment, LegacyAuth } from './auth/LegacyAuth';
-import { MobileAuth, MobileForm } from './auth/MobileAuth';
+import { MobileAuth, MobileForm, mobileAuthBasePath } from './auth/MobileAuth';
 import { driverSignInPath } from './auth/mobile';
 import { RoleSelectionPage } from './roles/RoleSelectionPage';
 import { roleForLoginPath } from './roles/paths';
@@ -240,7 +240,7 @@ function AccountSettings({ profile, refreshProfile, signOut, dark, setDark, lang
     <h2>{t("Account security")}</h2>
     {authOptions.data?.mobile_auth === 'pilot' && <details>
       <summary>{t(profile.phone_verified ? 'Update verified mobile number' : 'Verify your mobile number')}</summary>
-      <MobileForm flow="enroll" initialPhone={profile.phone} available={!!authOptions.data.mobile_sms_available}
+      <MobileForm initialPhone={profile.phone} available={!!authOptions.data.mobile_sms_available}
         onVerified={refreshProfile} onSession={signInMobile} />
     </details>}
     {authOptions.isSuccess && authOptions.data.mobile_auth !== 'sms' && <>
@@ -317,11 +317,13 @@ function AppRoutes({ language, setLanguage }) {
   }
   if (protectedPage) return <Navigate to={pathname.startsWith('/admin') ? '/admin/login' : '/'} replace />;
   if (pathname === '/') return <RoleSelectionPage language={language} setLanguage={setLanguage} />;
-  return <SignInRoute key={pathname} {...{ pathname, role, language, navigate, signIn, signInMobile, completeRoleSignIn }} />;
+  const authPath = mobileAuthBasePath(pathname);
+  return <SignInRoute key={authPath} pathname={authPath} {...{ role, language, navigate, signIn, signInMobile, completeRoleSignIn }} />;
 }
 
 function SignInRoute({ pathname, role, language, navigate, signIn, signInMobile, completeRoleSignIn }) {
   const t = useLocale();
+  const location = useLocation();
   const auth = useAuthOptions();
   const selectedRole = roleForLoginPath(pathname);
   const back = () => navigate('/', { replace: Boolean(selectedRole) });
@@ -335,16 +337,17 @@ function SignInRoute({ pathname, role, language, navigate, signIn, signInMobile,
 
   const authMode = auth.data.mobile_auth;
   if (selectedRole) {
-    return <MobileAuth role={selectedRole} lockRole language={language} available={!!auth.data.mobile_sms_available}
+    return <MobileAuth basePath={pathname} role={selectedRole} lockRole language={language} available={!!auth.data.mobile_sms_available}
       unavailableMessage={authMode === 'pilot' || authMode === 'sms' ? undefined : 'Mobile sign-in is currently unavailable. Contact GoCity support.'}
       onBack={back} onSession={completeRoleSignIn} />;
   }
   if (authMode === 'sms' && pathname !== '/login') return <Navigate to="/login" replace />;
   if (pathname === '/mobile-login' && authMode !== 'pilot') return <Navigate to="/login" replace />;
   if (authMode === 'sms' || pathname === '/mobile-login') {
-    return <MobileAuth role={role} language={language} available={!!auth.data.mobile_sms_available}
+    return <MobileAuth basePath={pathname} role={role} language={language} available={!!auth.data.mobile_sms_available}
       onBack={authMode === 'pilot' ? () => navigate('/login') : back} onSession={signInMobile} />;
   }
+  if (location.pathname !== pathname) return <Navigate to={pathname} replace />;
   return <LegacyAuth role={role} admin={admin} mode={mode} options={auth} changeMode={value => navigate('/' + value)}
     openMobile={authMode === 'pilot' ? () => navigate('/mobile-login') : undefined} onBack={back} onComplete={signIn} />;
 }
