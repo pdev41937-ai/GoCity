@@ -1,6 +1,5 @@
-﻿import { useRef, useState, type FormEvent } from 'react';
+﻿import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Bike, Check, ShieldCheck, UserRound } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useResendCountdown } from '../Auth';
 import { paperPlaneLogo } from '../brand';
@@ -15,6 +14,8 @@ import './mobile-auth.css';
 
 type Screen = 'phone' | 'otp';
 type MobileRoute = { screen: Screen; basePath: string; open: (screen: Screen) => void };
+const blankOtp = emptyCode();
+
 type FormProps = {
   flow: MobileFlow;
   available: boolean;
@@ -50,17 +51,21 @@ export function MobileForm({
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const screen = route?.screen ?? (challenge ? 'otp' : 'phone');
-  const inlineOtp = Boolean(route && screen === 'otp');
-  const seconds = useResendCountdown(screen === 'otp' ? challenge?.resendAt : undefined);
+  const isOtpStep = screen === 'otp';
+  const seconds = useResendCountdown(isOtpStep ? challenge?.resendAt : undefined);
+
+  function clearCode() {
+    setOtp('');
+    setDigits(blankOtp);
+    setRegistrationToken(undefined);
+  }
 
   async function sendCode() {
     if (!available) return;
     const next = await requestCode(flow, phone);
-    setOtp('');
-    setDigits(emptyCode());
+    clearCode();
     setChallenge({ id: next.challenge_id, resendAt: Date.now() + next.resend_after_seconds * 1000 });
-    setRegistrationToken(undefined);
-    if (screen === 'phone') route?.open('otp');
+    if (!isOtpStep) route?.open('otp');
   }
 
   async function run(action: () => Promise<void>) {
@@ -78,36 +83,46 @@ export function MobileForm({
     }
   }
 
-  function changePhone() {
+  function clearChallenge() {
     setError('');
-    setOtp('');
     setChallenge(undefined);
-    setRegistrationToken(undefined);
+    clearCode();
+  }
+
+  function editPhone(value: string) {
+    const number = nationalNumber(value);
+    if (number === phone) return;
+    clearChallenge();
+    setPhone(number);
+  }
+
+  function changePhone() {
+    clearChallenge();
     route?.open('phone');
+  }
+
+  async function completeSignIn(challengeId: string) {
+    let token = registrationToken;
+    if (!token) {
+      const result = await verifySignIn(challengeId, digits.join(''));
+      if ('access_token' in result) return onSession(result);
+      token = result.registration_token;
+      setRegistrationToken(token);
+    }
+    return onSession(await register(token, name.trim(), lockRole ? role : accountRole, language));
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void run(async () => {
-      if (screen === 'phone') return sendCode();
+      if (!isOtpStep) return sendCode();
       if (!challenge) return;
-      if (route) {
-        let token = registrationToken;
-        if (!token) {
-          const result = await verifySignIn(challenge.id, digits.join(''));
-          if ('access_token' in result) return onSession(result);
-          token = result.registration_token;
-          setRegistrationToken(token);
-        }
-        await onSession(await register(token, name.trim(), lockRole ? role : accountRole, language));
-      } else {
-        const result = await verifyEnrollment(challenge.id, otp);
-        if ('access_token' in result) await onSession(result);
-        else {
-          setVerified(true);
-          onVerified?.();
-        }
-      }
+      if (route) return completeSignIn(challenge.id);
+
+      const result = await verifyEnrollment(challenge.id, otp);
+      if ('access_token' in result) return onSession(result);
+      setVerified(true);
+      onVerified?.();
     });
   }
 
@@ -127,21 +142,21 @@ export function MobileForm({
         <input autoComplete="name" required minLength={2} maxLength={100} pattern=".*\S.*\S.*"
           value={name} disabled={busy} onChange={event => setName(event.target.value)} />
       </label>}
-      {(screen === 'phone' || inlineOtp) && <label>{t(route ? 'Phone Number' : 'Mobile number')}
+      {(!isOtpStep || route) && <label>{t(route ? 'Phone Number' : 'Mobile number')}
         <span className="input-group"><span className="mobile-country" aria-label={t('India country code')}>
           {route && <span className="mobile-flag" aria-hidden="true" />}+91
         </span>
           <input type="tel" inputMode="numeric" autoComplete="tel-national" required pattern="[6-9][0-9]{9}"
-            title={t('Enter a 10-digit Indian mobile number.')} value={phone} disabled={busy || inlineOtp}
+            title={t('Enter a 10-digit Indian mobile number.')} value={phone} disabled={busy || isOtpStep}
             placeholder={route ? t('Enter your phone number') : undefined}
-            onChange={event => setPhone(nationalNumber(event.target.value))} />
+            onChange={event => editPhone(event.target.value)} />
         </span>
       </label>}
       {route && <div className="mobile-otp-panel">
-        <p className="mobile-otp-title">{t(inlineOtp ? 'Enter the 6-digit verification code' : 'Verification code')}</p>
-        {inlineOtp && <p className="mobile-masked-phone" dir="ltr">+91 •••••• {phone.slice(-4)}</p>}
-        <OtpInput key={inlineOtp ? challenge?.id : 'pending'} value={inlineOtp ? digits : emptyCode()}
-          disabled={!inlineOtp || busy || Boolean(registrationToken)} onChange={setDigits} />
+        <p className="mobile-otp-title">{t(isOtpStep ? 'Enter the 6-digit verification code' : 'Verification code')}</p>
+        {isOtpStep && <p className="mobile-masked-phone" dir="ltr">+91 •••••• {phone.slice(-4)}</p>}
+        <OtpInput key={isOtpStep ? challenge?.id : 'pending'} value={isOtpStep ? digits : blankOtp}
+          disabled={!isOtpStep || busy || Boolean(registrationToken)} onChange={setDigits} />
       </div>}
       {screen === 'otp' && !route && <label>
         {t('Verification code')}
@@ -149,11 +164,11 @@ export function MobileForm({
           value={otp} disabled={busy}
           onChange={event => setOtp(event.target.value.replace(/[^0-9]/g, '').slice(0, 6))} />
       </label>}
-      {inlineOtp && !lockRole && <label>{t('Account type')}
+      {route && isOtpStep && !lockRole && <label>{t('Account type')}
         <select value={accountRole} disabled={busy}
           onChange={event => setAccountRole(event.target.value === 'driver' ? 'driver' : 'user')}>
-          <option value="user">{t('Rider')}</option>
-          <option value="driver">{t('Driver')}</option>
+          <option value="user">{t('User')}</option>
+          <option value="driver">{t('Rider')}</option>
         </select>
       </label>}
       {screen === 'phone' && !available && (availabilityStatus ?? <p className="error" role="alert">
@@ -167,9 +182,9 @@ export function MobileForm({
     {route && screen === 'phone' && <p className="mobile-security">
       <ShieldCheck aria-hidden="true" />{t('Your number is safe with us. We’ll only use it for login and account-related updates.')}
     </p>}
-    {screen !== 'phone' && <div className="auth-help">
-      {screen === 'otp' && <button type="button" className="text-btn" disabled={seconds > 0 || busy || !available}
-        onClick={() => void run(sendCode)}>{seconds ? t('Resend OTP in {seconds}s', { seconds }) : t('Resend OTP')}</button>}
+    {isOtpStep && <div className="auth-help">
+      <button type="button" className="text-btn" disabled={seconds > 0 || busy || !available}
+        onClick={() => void run(sendCode)}>{seconds ? t('Resend OTP in {seconds}s', { seconds }) : t('Resend OTP')}</button>
       <button type="button" className="text-btn" disabled={busy} onClick={changePhone}>{t('Change mobile number')}</button>
     </div>}
   </>;
