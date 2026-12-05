@@ -3,7 +3,7 @@ import { useLocale } from './locale';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banknote, CarFront, Check, ClipboardCheck, Clock3, FileText, MapPin, Navigation, Package, Radio, ShieldCheck, Star, UsersRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { api, downloadFile, encodeFile } from './api';
+import { api, downloadFile, encodeFile, HOSTED_DEMO } from './api';
 import { internationalPhone } from './auth/mobile';
 import { deliveryVehicles, locate, money, rideVehicles, titleCase } from './brand';
 import { BookingRoute, Empty, ErrorText, googleDirections, MapPreview, statusName, VehicleImage } from './Booking';
@@ -182,7 +182,7 @@ export function DriverDashboard({ profile, dark, page }) {
   </section>;
 
   return <>
-    <div className="section-heading dashboard-heading"><div><h1>{t("Driver dashboard")}</h1><p>{t("Manage availability and active bookings.")}</p></div><button aria-pressed={!!state.is_online} className={state.is_online ? 'btn online' : 'btn secondary'} disabled={mutation.isPending || (!state.is_online && state.document_status !== 'approved')} onClick={goOnline}><Radio size={17} /> {state.is_online ? t("Online") : t("Go online")}</button></div>
+    <div className="section-heading dashboard-heading"><div><h1>{t("Driver dashboard")}</h1><p>{t("Manage availability and active bookings.")}</p></div><button aria-pressed={!!state.is_online} className={state.is_online ? 'btn online' : 'btn secondary'} disabled={HOSTED_DEMO || mutation.isPending || (!state.is_online && state.document_status !== 'approved')} onClick={goOnline}><Radio size={17} /> {HOSTED_DEMO ? t('Dispatch is disabled in the demo') : state.is_online ? t("Online") : t("Go online")}</button></div>
     <div className="metric-grid mini"><Metric icon={Banknote} name="Today’s earnings" value={money(earnings(today))} /><Metric icon={Check} name="Completed trips" value={completed.length} /><Metric icon={Star} name="Rating" value={state.rating ?? '—'} /><Metric icon={Navigation} name={t("Service")} value={titleCase(state.role) || '—'} /></div>
     <ErrorText error={gpsError || mutation.error} />
     <div className="driver-layout">

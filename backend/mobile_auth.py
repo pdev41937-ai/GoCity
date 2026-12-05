@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from backend.database import engine, get_db
 from backend.demo_config import DEMO_OTP_CODE, LOCAL_HOSTS, is_demo_database, is_hosted_environment
 from backend.dispatch import utc_now
+from backend.hosted_demo_config import hosted_demo_enabled, is_hosted_demo_database
 from backend.models import MobileChallenge, User
 from backend.otp import SMS_RESEND_SECONDS, TwilioConfig, limit, reserve_sms, send_sms, twilio
 from backend.phone_numbers import normalize_mobile, phone_identity, stored_phone_key
@@ -38,6 +39,8 @@ def auth_mode() -> AuthMode:
 
 
 def demo_otp() -> str:
+    if hosted_demo_enabled():
+        return DEMO_OTP_CODE
     if (os.getenv("APP_ENV") == "development" and os.getenv("OTP_PROVIDER") == "mock"
         and not is_hosted_environment() and auth_mode() == "sms"
         and os.getenv("DEMO_OTP") == DEMO_OTP_CODE):
@@ -47,6 +50,12 @@ def demo_otp() -> str:
 
 def mobile_provider(db: Session | None = None, request: Request | None = None) -> TwilioConfig | None:
     url = db.get_bind().engine.url if db is not None else engine.url
+    if hosted_demo_enabled():
+        if not is_hosted_demo_database(url):
+            raise HTTPException(status_code=503, detail="Hosted demo database is unavailable.")
+        if request is None or not getattr(request.state, "hosted_demo_access", False):
+            raise HTTPException(status_code=403, detail="Demo access is required.")
+        return None
     if is_demo_database(url):
         demo_otp()
         if request is not None:

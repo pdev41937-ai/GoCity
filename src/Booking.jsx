@@ -3,7 +3,7 @@ import { useLocale } from './locale';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Banknote, CarFront, Check, ChevronLeft, CircleDot, Clock3, Compass, Crosshair, House, MapPin, Package, Route, ShieldCheck, Wallet } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, encodeFile } from './api';
+import { api, encodeFile, HOSTED_DEMO } from './api';
 import { internationalPhone } from './auth/mobile';
 import { deliveryVehicles, locate, money, rideVehicles, titleCase, vehicleImage } from './brand';
 import { checkout } from './checkout';
@@ -185,7 +185,7 @@ export function BookingPage({ kind, home, dark, addresses }) {
         </fieldset>
         {options.length > 0 && <div className="stack payment-controls"><FareBreakdown fare={selectedVehicle?.fare} /><label><Wallet size={16} /> {t("Payment method")}<select value={payment} onChange={e => setPayment(e.target.value)}><option value="cash">{t("Cash")}</option><option value="upi">{t("UPI on delivery")}</option>{paymentConfig.data?.enabled && <option value="online">{t("Pay online")}</option>}</select></label>
           <ErrorText error={confirm.error} />
-          <button className="btn primary wide" disabled={!selectedVehicle || confirm.isPending} onClick={() => confirm.mutate()}>{confirm.isPending ? t("Booking…") : selectedVehicle ? t('Confirm {vehicle} · {fare}', { vehicle: t(selected), fare: money(selectedVehicle.price) }) : t("Select a vehicle")}</button></div>}
+          <button className="btn primary wide" disabled={HOSTED_DEMO || !selectedVehicle || confirm.isPending} onClick={() => confirm.mutate()}>{HOSTED_DEMO ? t('Booking is disabled in the demo') : confirm.isPending ? t("Booking…") : selectedVehicle ? t('Confirm {vehicle} · {fare}', { vehicle: t(selected), fare: money(selectedVehicle.price) }) : t("Select a vehicle")}</button></div>}
       </>}
     </section>
     <MapPreview route={route} location={location} dark={dark} onLocate={setCurrentLocation} pins={pins} onPick={picking ? coordinates => changeAddress(picking, coordinates) : null} />

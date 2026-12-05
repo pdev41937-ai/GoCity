@@ -2,9 +2,11 @@ import os
 from datetime import datetime, timedelta, timezone
 from passlib.context import CryptContext
 import jwt
+from backend.hosted_demo_config import hosted_demo_enabled, hosted_demo_signing_key
 
 pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
-SECRET_KEY = os.getenv("JWT_SECRET", "local-development-only-change-me")
+SECRET_KEY = (hosted_demo_signing_key("session") if hosted_demo_enabled()
+              else os.getenv("JWT_SECRET", "local-development-only-change-me"))
 ALGORITHM = "HS256"
 PRIVATE_JWT_SECRET = len(SECRET_KEY) >= 32 and SECRET_KEY not in {
     "local-development-only-change-me", "replace-with-a-long-random-secret",

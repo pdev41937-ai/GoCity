@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Bell, CarFront, CircleHelp, ClipboardCheck, CreditCard, FileText, Gauge, House, LogOut, MapPin, Menu, Package, Settings, ShieldCheck, Truck, UserRound, UsersRound, Wallet, WifiOff, X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { API_BASE, getToken, setToken, api } from './api';
+import { API_BASE, HOSTED_DEMO, getToken, setToken, api } from './api';
 import { AuthLayout, Language, Logo, useAuthOptions } from './Auth';
 import { ChangePassword, EmailEnrollment, LegacyAuth } from './auth/LegacyAuth';
 import { driverSignInPath, internationalPhone } from './auth/mobile';
@@ -52,7 +52,7 @@ function Portal({ profile, signOut, signInMobile, dark, setDark, language, setLa
     return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
   }, []);
   useEffect(() => {
-    if (profile.role === 'admin') return;
+    if (HOSTED_DEMO || profile.role === 'admin') return;
     let stopped = false;
     let socket;
     let timer;

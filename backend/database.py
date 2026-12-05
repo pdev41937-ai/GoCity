@@ -1,8 +1,9 @@
 import os
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker
+from backend.hosted_demo_config import hosted_demo_database_url, hosted_demo_enabled
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./gocity.db").replace(
+DATABASE_URL = hosted_demo_database_url() if hosted_demo_enabled() else os.getenv("DATABASE_URL", "sqlite:///./gocity.db").replace(
     "postgres://", "postgresql+psycopg://"
 ).replace("postgresql://", "postgresql+psycopg://")
 if os.getenv("APP_ENV") == "production" and not DATABASE_URL.startswith("postgresql"):

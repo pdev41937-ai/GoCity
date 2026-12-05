@@ -29,6 +29,7 @@ from backend.otp import limit
 from backend.mobile_auth import auth_mode, enrollment_router, mobile_provider, router as mobile_auth_router
 from backend.sessions import account_profile, bearer, current_user, revoke_sessions, session_claims
 from backend.google_maps import coordinate_pair, google_route, maps_key
+from backend.hosted_demo_config import hosted_demo_enabled, hosted_demo_origin
 from backend.schemas import SubscriptionRevokeRequest
 
 try:
@@ -48,12 +49,19 @@ except ImportError:
     )
     from security import ALGORITHM, SECRET_KEY
 
-if os.getenv("APP_ENV") != "production":
+if os.getenv("APP_ENV") != "production" and not hosted_demo_enabled():
     Base.metadata.create_all(bind=engine)
 app = FastAPI(title="GoCity API", version="1.0")
 origins = [origin.strip().rstrip("/") for origin in os.getenv(
     "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173" if os.getenv("APP_ENV") != "production" else ""
 ).split(",") if origin.strip()]
+if hosted_demo_enabled():
+    from backend.hosted_demo import check_existing_demo_database, hosted_demo_gate, router as hosted_demo_router
+
+    origins = [hosted_demo_origin()]
+    check_existing_demo_database(require_schema=True)
+    app.middleware("http")(hosted_demo_gate)
+    app.include_router(hosted_demo_router)
 if os.getenv("APP_ENV") == "production":
     for origin in origins:
         parsed = urlparse(origin)
@@ -97,7 +105,7 @@ def health(db: Session = Depends(get_db)):
         db.execute(select(1)).scalar_one()
     except SQLAlchemyError:
         raise HTTPException(status_code=503, detail="Database unavailable") from None
-    return {"status": "ok", "database": "connected"}
+    return {"status": "ok", "database": "connected", **({"hosted_demo": True} if hosted_demo_enabled() else {})}
 
 
 @app.get("/api/auth/options")
@@ -106,6 +114,8 @@ def auth_options(request: Request, response: Response):
     mode = auth_mode()
     mobile_options = {"mobile_auth": mode, "mobile_sms_available": False, "mobile_demo": False,
                       "mobile_sms_error": "Mobile sign-in is disabled on this server."}
+    if hosted_demo_enabled():
+        mobile_options["hosted_demo"] = True
     if mode != "legacy":
         try:
             config = mobile_provider(request=request)
@@ -827,6 +837,8 @@ def admin_bookings(db: Session = Depends(get_db), user: User = Depends(current_u
 
 @app.get("/api/payments/config")
 def payment_availability():
+    if hosted_demo_enabled():
+        return {"enabled": False}
     try:
         mode, _, _, _ = gateway_config()
     except HTTPException:
@@ -1034,6 +1046,10 @@ def websocket_account(token):
 @app.websocket("/ws/bookings")
 async def booking_socket(websocket: WebSocket):
     from starlette.concurrency import run_in_threadpool
+
+    if hosted_demo_enabled():
+        await websocket.close(code=4403)
+        return
     origin = websocket.headers.get("origin")
     allowed = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
     if origin and origin not in {item.strip() for item in allowed.split(",")}:

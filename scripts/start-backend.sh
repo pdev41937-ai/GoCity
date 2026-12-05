@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
 
+if [ "${APP_ENV:-}" = "hosted-demo" ]; then
+    python -m backend.hosted_demo
+fi
 python -m alembic -c backend/alembic.ini upgrade head
 if [ "${GOCITY_ENABLE_REVIEW_ACCOUNTS:-}" = "1" ]; then
   python -m backend.seed --review-accounts

@@ -6,6 +6,7 @@ from typing import Any, Literal
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
+from backend.hosted_demo_config import hosted_demo_enabled
 from jwt import InvalidTokenError
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -44,7 +45,7 @@ def session_claims(token: str, db: Session) -> dict[str, Any]:
         session = db.get(AuthSession, session_id)
         if not session or session.user_id != user_id or session.revoked_at or session.expires_at <= utc_now():
             raise ValueError
-    elif os.getenv("APP_ENV") == "production":
+    elif os.getenv("APP_ENV") == "production" or hosted_demo_enabled():
         raise ValueError
     return payload
 
@@ -68,6 +69,6 @@ def current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer), db
     except (InvalidTokenError, KeyError, TypeError, ValueError):
         raise HTTPException(status_code=401, detail="Invalid or expired session") from None
     user = db.get(User, user_id)
-    if not user:
+    if not user or (hosted_demo_enabled() and (not user.demo_account or user.role == "admin")):
         raise HTTPException(status_code=401, detail="User not found")
     return user

@@ -1,4 +1,4 @@
-import { api } from '../api';
+import { api, HOSTED_DEMO } from '../api';
 
 export type Role = 'user' | 'driver';
 export type Language = 'en' | 'hi' | 'gu';
@@ -69,6 +69,7 @@ export function register(registrationToken: string, name: string, role: Role, la
 }
 
 export async function driverSignInPath(token: string): Promise<string> {
+  if (HOSTED_DEMO) return '/driver';
   try {
     const driver = await api<{ document_status: string }>('/api/drivers/me', {
       token, signal: AbortSignal.timeout?.(5000),

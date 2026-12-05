@@ -1,5 +1,5 @@
 {
-  "buildCommand": "VITE_API_URL=${VITE_API_URL:-https://gocity-1.onrender.com} npm run build:vercel",
+  "buildCommand": "if [ \"$VITE_HOSTED_DEMO\" = true ]; then npm run build:vercel; else VITE_API_URL=${VITE_API_URL:-https://gocity-1.onrender.com} npm run build:vercel; fi",
   "outputDirectory": "dist/client",
   "framework": "vite",
   "rewrites": [

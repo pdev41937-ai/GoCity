@@ -9,6 +9,18 @@ type ApiErrorBody = {
 
 const configured = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '').replace(/\/api$/, '');
 export const API_BASE: string = configured || '';
+export const HOSTED_DEMO = import.meta.env.VITE_HOSTED_DEMO === 'true';
+const DEMO_ACCESS_STORAGE = 'gocity-hosted-demo-access';
+export const DEMO_ACCESS_EXPIRED = 'gocity-demo-access-expired';
+
+export function getDemoAccess(): string | null {
+  return sessionStorage.getItem(DEMO_ACCESS_STORAGE);
+}
+
+export function setDemoAccess(token: string | null): void {
+  if (token) sessionStorage.setItem(DEMO_ACCESS_STORAGE, token);
+  else sessionStorage.removeItem(DEMO_ACCESS_STORAGE);
+}
 
 export function getToken(): string | null {
   return sessionStorage.getItem('gocity-token') || localStorage.getItem('gocity-token');
@@ -24,12 +36,19 @@ export async function api<T = unknown>(path: string, { body, token = getToken(),
   const requestHeaders = new Headers(headers);
   if (body !== undefined) requestHeaders.set('Content-Type', 'application/json');
   if (token) requestHeaders.set('Authorization', `Bearer ${token}`);
+  const demoAccess = HOSTED_DEMO ? getDemoAccess() : null;
+  if (demoAccess) requestHeaders.set('X-GoCity-Demo-Access', demoAccess);
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
     body: body === undefined ? undefined : JSON.stringify(body),
     headers: requestHeaders,
   });
   const data = await response.json().catch(() => null);
+  if (demoAccess && response.status === 403 && data?.code === 'demo_access_required' && getDemoAccess() === demoAccess) {
+    setDemoAccess(null);
+    setToken(null);
+    window.dispatchEvent(new Event(DEMO_ACCESS_EXPIRED));
+  }
   if (!response.ok || data === null) {
     const { detail } = (data || {}) as ApiErrorBody;
     const message = Array.isArray(detail) ? detail.map(item => item.msg).join('. ') : detail;
